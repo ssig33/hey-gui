@@ -182,16 +182,6 @@
         }
       }
     },
-    "Open This Email": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このメールを開く"
-          }
-        }
-      }
-    },
     "Reload": {
       "localizations": {
         "ja": {

@@ -104,11 +104,6 @@ struct Entry: Codable, Identifiable, Hashable {
         case id, createdAt, creator, alternativeSenderName, kind, summary, recipients, appUrl, content, html
     }
 
-    /// URL that opens this entry in the HEY web app.
-    var webURL: URL? {
-        appUrl.flatMap(URL.init(string:))
-    }
-
     var sender: String {
         if let alt = alternativeSenderName, !alt.isEmpty, alt != creator?.name {
             return Contact(name: alt, emailAddress: creator?.emailAddress).display

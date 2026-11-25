@@ -126,9 +126,6 @@ struct EntryView: View {
                 .font(.system(size: 11))
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    if let url = entry.webURL {
-                        OpenInBrowserButton(url: url, label: "Open This Email")
-                    }
                     if let html = entry.html {
                         Button {
                             #if os(macOS)

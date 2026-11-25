@@ -62,7 +62,6 @@ var ja = map[string]string{
 	"Not signed in.":            "サインインしていません。",
 	"Oldest first":              "古い順",
 	"Open in Browser":           "ブラウザで開く",
-	"Open This Email":           "このメールを開く",
 	"Reload (r)":                "再読み込み (r)",
 	"Reloading…":                "再読み込み中…",
 	"Open HTML":                 "HTML を開く",

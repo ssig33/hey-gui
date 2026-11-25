@@ -50,7 +50,6 @@ type ui struct {
 	entryIndex     int
 	threadViewport int
 	openThread     widget.Clickable
-	entryOpen      map[int64]*widget.Clickable
 	htmlOpen       map[int64]*widget.Clickable
 
 	divider        gesture.Drag
@@ -60,7 +59,7 @@ type ui struct {
 
 func newUI(w *app.Window, th *material.Theme, m *model, cfg *config) *ui {
 	u := &ui{w: w, th: th, m: m, cfg: cfg,
-		rowClicks: map[int64]*widget.Clickable{}, entryOpen: map[int64]*widget.Clickable{}, htmlOpen: map[int64]*widget.Clickable{}}
+		rowClicks: map[int64]*widget.Clickable{}, htmlOpen: map[int64]*widget.Clickable{}}
 	u.search.SingleLine = true
 	u.search.Submit = true
 	u.list.Axis = layout.Vertical
@@ -577,14 +576,6 @@ func (u *ui) threadHeader(gtx layout.Context, r row) layout.Dimensions {
 }
 
 func (u *ui) entryView(gtx layout.Context, e *entry) layout.Dimensions {
-	open := u.entryOpen[e.ID]
-	if open == nil {
-		open = new(widget.Clickable)
-		u.entryOpen[e.ID] = open
-	}
-	if open.Clicked(gtx) {
-		openURL(e.AppURL)
-	}
 	body := e.rendered
 	if body == nil {
 		body = renderBody(e)
@@ -618,11 +609,10 @@ func (u *ui) entryView(gtx layout.Context, e *entry) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, headers...)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					links := []layout.FlexChild{layout.Rigid(u.link(open, T("Open This Email")))}
-					if e.HTML != "" {
-						links = append(links, layout.Rigid(u.link(htmlOpen, T("Open HTML"))))
+					if e.HTML == "" {
+						return layout.Dimensions{}
 					}
-					return layout.Flex{Axis: layout.Vertical, Alignment: layout.End}.Layout(gtx, links...)
+					return u.link(htmlOpen, T("Open HTML"))(gtx)
 				}),
 			)
 		}),
