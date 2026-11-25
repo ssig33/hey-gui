@@ -5,8 +5,6 @@ import WebKit
 
 struct ThreadView: View {
     @Environment(InboxModel.self) private var model
-    @State private var loaded: (id: Int, entries: [Entry])?
-    @State private var error: String?
     @State private var position = ScrollPosition(idType: Int.self)
     @State private var geometry: ScrollGeometry?
     @State private var entryIndex = 0
@@ -26,12 +24,12 @@ struct ThreadView: View {
                             }
                         }
                         .padding(.bottom, 8)
-                        if let loaded, loaded.id == row.id {
-                            ForEach(loaded.entries) { entry in
+                        if let entries = shownEntries(row.id) {
+                            ForEach(entries) { entry in
                                 EntryView(entry: entry)
                                     .id(entry.id)
                             }
-                        } else if let error {
+                        } else if model.shown == row.id, let error = model.threadErrors[row.id] {
                             Text(error).foregroundStyle(.red)
                         } else {
                             ProgressView().controlSize(.small)
@@ -50,40 +48,26 @@ struct ThreadView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: model.selection) { await load(model.selection) }
+        .onChange(of: model.selection) {
+            entryIndex = 0
+            position.scrollTo(edge: .top)
+        }
         .onChange(of: model.threadCommand) { _, event in
             if let event { perform(event.command) }
         }
     }
 
-    private func load(_ topicID: Int?) async {
-        error = nil
-        entryIndex = 0
-        position.scrollTo(edge: .top)
-        guard let topicID else { return }
-        // Wait until the selection settles, so pressing j repeatedly doesn't lay out every thread along the way.
-        try? await Task.sleep(for: .milliseconds(70))
-        if Task.isCancelled { return }
-        let cached = await model.diskEntries(for: topicID)
-        if Task.isCancelled { return }
-        if let cached {
-            loaded = (topicID, cached.entries)
-        }
-        model.prefetchNeighbors(of: topicID)
-        if cached?.fresh == true { return }
-        do {
-            let entries = try await model.entries(for: topicID)
-            if Task.isCancelled { return }
-            loaded = (topicID, entries)
-        } catch {
-            if !Task.isCancelled && cached == nil { self.error = error.localizedDescription }
-        }
+    /// The entries to show for a thread, read from the model so the view follows it whichever
+    /// view instance started the load.
+    private func shownEntries(_ topicID: Int) -> [Entry]? {
+        guard model.shown == topicID else { return nil }
+        return model.cachedEntries(for: topicID)?.entries
     }
 
     private func perform(_ command: ThreadCommand) {
         switch command {
         case .nextEntry, .previousEntry:
-            guard let entries = loaded?.entries, !entries.isEmpty else { return }
+            guard let id = model.selection, let entries = shownEntries(id), !entries.isEmpty else { return }
             let delta = command == .nextEntry ? 1 : -1
             entryIndex = min(max(entryIndex + delta, 0), entries.count - 1)
             withAnimation(.easeOut(duration: 0.12)) {

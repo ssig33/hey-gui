@@ -49,7 +49,15 @@ final class InboxModel {
     private var postingIDs: [Int: Int] = [:]
 
     private(set) var visibleRows: [Row] = []
-    var selection: Int?
+    var selection: Int? {
+        didSet { if selection != oldValue { selectionChanged() } }
+    }
+    /// The thread whose entries the thread view shows. It follows the selection once the
+    /// selection settles, so pressing j repeatedly doesn't lay out every thread along the way.
+    private(set) var shown: Int?
+    /// Why a thread that has nothing to show could not be read.
+    private(set) var threadErrors: [Int: String] = [:]
+    private var settleTask: Task<Void, Never>?
 
     /// Requests from key handling to views. Views react whenever a value changes.
     var threadCommand: ThreadCommandEvent?
@@ -198,8 +206,32 @@ final class InboxModel {
         version != nil && version == versions[topicID]
     }
 
+    private func selectionChanged() {
+        settleTask?.cancel()
+        guard let id = selection else { return }
+        settleTask = Task {
+            try? await Task.sleep(for: .milliseconds(70))
+            guard !Task.isCancelled, selection == id else { return }
+            await show(id)
+        }
+    }
+
+    /// Shows a thread: the disk copy at once, even if out of date, then the latest.
+    private func show(_ topicID: Int) async {
+        threadErrors[topicID] = nil
+        let cached = await diskEntries(for: topicID)
+        shown = topicID
+        prefetchNeighbors(of: topicID)
+        if cached?.fresh == true { return }
+        do {
+            _ = try await entries(for: topicID)
+        } catch {
+            if cachedEntries(for: topicID) == nil { threadErrors[topicID] = error.localizedDescription }
+        }
+    }
+
     /// Reads a thread from the disk cache even if it is out of date, to show while fetching the latest.
-    func diskEntries(for topicID: Int) async -> (entries: [Entry], fresh: Bool)? {
+    private func diskEntries(for topicID: Int) async -> (entries: [Entry], fresh: Bool)? {
         if let memory = cachedEntries(for: topicID) { return memory }
         let stored = await Task.detached(priority: .userInitiated) { () -> (String?, [Entry])? in
             guard let thread = DiskCache.loadThread(topicID), !thread.entries.isEmpty else { return nil }
