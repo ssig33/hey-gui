@@ -1,18 +1,30 @@
 import Foundation
 
-struct Envelope<T: Decodable>: Decodable {
-    let data: T
-}
-
-struct AuthStatus: Decodable {
-    let authenticated: Bool
-}
-
-struct BoxView: Decodable {
+/// A box. Some responses nest it under a "box" key.
+struct BoxPage: Decodable {
     let postings: [Posting]
+    let nextHistoryUrl: String?
+
+    private struct Inner: Decodable {
+        let postings: [Posting]?
+        let nextHistoryUrl: String?
+    }
+
+    private enum CodingKeys: String, CodingKey { case postings, nextHistoryUrl, box }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let box = try c.decodeIfPresent(Inner.self, forKey: .box) {
+            postings = box.postings ?? []
+            nextHistoryUrl = box.nextHistoryUrl
+        } else {
+            postings = try c.decodeIfPresent([Posting].self, forKey: .postings) ?? []
+            nextHistoryUrl = try c.decodeIfPresent(String.self, forKey: .nextHistoryUrl)
+        }
+    }
 }
 
-struct Contact: Decodable, Hashable {
+struct Contact: Codable, Hashable {
     let name: String?
     let emailAddress: String?
 
@@ -27,9 +39,8 @@ struct Contact: Decodable, Hashable {
     }
 }
 
-struct Posting: Decodable {
+struct Posting: Codable {
     let id: Int
-    let topicId: Int?
     let name: String?
     let summary: String?
     let creator: Contact?
@@ -37,37 +48,65 @@ struct Posting: Decodable {
     let activeAt: String?
     let visibleEntryCount: Int?
     let appUrl: String?
+    let appBundleUrl: String?
     let seen: Bool?
+
+    /// The thread this posting opens, read out of its URL: app_url, or app_bundle_url for a
+    /// bundle. Nil when neither names a topic.
+    var topicId: Int? {
+        Self.topicID(in: appUrl) ?? Self.topicID(in: appBundleUrl)
+    }
+
+    static func topicID(in url: String?) -> Int? {
+        guard let url, let range = url.range(of: "/topics/", options: .backwards) else { return nil }
+        return Int(url[range.upperBound...].prefix { $0.isNumber })
+    }
 }
 
-struct Recipients: Decodable, Hashable {
+/// How the Imbox is kept on disk.
+struct CachedImbox: Codable {
+    let postings: [Posting]
+}
+
+struct Recipients: Codable, Hashable {
     let to: [Contact]?
     let cc: [Contact]?
-    let bcc: [Contact]?
 }
 
-struct Entry: Decodable, Identifiable, Hashable {
+/// The part of GET /messages/{id} the thread view uses.
+struct Message: Decodable {
+    struct Addressed: Decodable {
+        let directly: [Contact]?
+        let copied: [Contact]?
+    }
+
+    let content: String?
+    let addressed: Addressed?
+}
+
+struct Entry: Codable, Identifiable, Hashable {
     let id: Int
     let createdAt: String?
     let creator: Contact?
     let alternativeSenderName: String?
     let kind: String?
-    let recipients: Recipients?
-    let body: String?
+    let summary: String?
+    var recipients: Recipients?
     let appUrl: String?
-    /// The original HTML body, fetched only for HTML emails whose Markdown body is just an
-    /// attachment placeholder.
+    /// What the entries list carries, used only when the entry has no message.
+    var content: String?
+    /// The body, with Trix attachments expanded.
     var html: String?
     /// The body converted for display.
     var rendered: RenderedBody?
 
     private enum CodingKeys: String, CodingKey {
-        case id, createdAt, creator, alternativeSenderName, kind, recipients, body, appUrl
+        case id, createdAt, creator, alternativeSenderName, kind, summary, recipients, appUrl, content, html
     }
 
     /// URL that opens this entry in the HEY web app.
     var webURL: URL? {
-        appUrl.flatMap { URL(string: "\($0)#__entry_\(id)") }
+        appUrl.flatMap(URL.init(string:))
     }
 
     var sender: String {
@@ -80,23 +119,33 @@ struct Entry: Decodable, Identifiable, Hashable {
     var date: Date? { HeyDate.parse(createdAt) }
 }
 
-struct SearchMessage: Decodable {
-    let alternativeSenderName: String?
-    let creator: Contact?
-    let appUrl: String?
+struct SearchResult: Decodable {
+    let matches: [SearchMatch]?
 }
 
-struct SearchHit: Decodable {
-    let topicId: Int
-    let subject: String?
-    let updatedAt: String?
-    let messages: [SearchMessage]?
+struct SearchMatch: Decodable {
+    struct Topic: Decodable {
+        let id: Int
+        let name: String?
+        let updatedAt: String?
+        let appUrl: String?
+    }
+
+    struct Entry: Decodable {
+        let alternativeSenderName: String?
+        let creator: Contact?
+        let appUrl: String?
+    }
+
+    let postingId: Int?
+    let topic: Topic
+    let entries: [Entry]?
 }
 
 /// One row of the list, with display and filter values precomputed from a decoded posting.
 struct Row: Identifiable, Hashable {
     let id: Int // topic_id
-    /// The box item ID passed to `hey seen`. Nil for search results; it is looked up from the list instead.
+    /// The posting ID that marks the thread as seen. Nil for search results; it is looked up from the list instead.
     let postingID: Int?
     let subject: String
     let summary: String
@@ -136,24 +185,23 @@ struct Row: Identifiable, Hashable {
             email: p.creator?.emailAddress ?? "",
             date: HeyDate.parse(p.activeAt),
             count: p.visibleEntryCount ?? 1,
-            appURL: p.appUrl.flatMap(URL.init(string:)),
-            // Unread postings come back with seen = null.
+            appURL: URL(string: Posting.topicID(in: p.appUrl) != nil ? p.appUrl! : "https://app.hey.com/topics/\(topicID)"),
             unread: p.seen != true
         )
     }
 
-    init(hit: SearchHit) {
-        let first = hit.messages?.first
+    init(hit: SearchMatch) {
+        let first = hit.entries?.first
         self.init(
-            id: hit.topicId,
+            id: hit.topic.id,
             postingID: nil,
-            subject: hit.subject ?? String(localized: "(No subject)"),
+            subject: hit.topic.name ?? String(localized: "(No subject)"),
             summary: "",
             sender: first?.alternativeSenderName ?? first?.creator?.name ?? first?.creator?.emailAddress ?? "?",
             email: first?.creator?.emailAddress ?? "",
-            date: HeyDate.parse(hit.updatedAt),
-            count: hit.messages?.count ?? 1,
-            appURL: URL(string: first?.appUrl ?? "https://app.hey.com/topics/\(hit.topicId)"),
+            date: HeyDate.parse(hit.topic.updatedAt),
+            count: hit.entries?.count ?? 1,
+            appURL: URL(string: first?.appUrl ?? hit.topic.appUrl ?? "https://app.hey.com/topics/\(hit.topic.id)"),
             unread: false
         )
     }
@@ -168,18 +216,9 @@ enum HeyDate {
 
     private static let plain = ISO8601DateFormatter()
 
-    /// `hey thread read` returns minute-precision times without a zone (e.g. 2026-11-17T02:14); read them as UTC.
-    private static let minutes: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        return f
-    }()
-
     static func parse(_ string: String?) -> Date? {
         guard let string else { return nil }
-        return fractional.date(from: string) ?? plain.date(from: string) ?? minutes.date(from: string)
+        return fractional.date(from: string) ?? plain.date(from: string)
     }
 
     private static let sameYear: DateFormatter = {

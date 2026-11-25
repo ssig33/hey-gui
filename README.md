@@ -1,19 +1,19 @@
 # hey-gui
 
-A personal GUI for reading the HEY Imbox. It runs the [hey CLI](https://github.com/basecamp/hey-cli)
-as a child process. You can read threads, search, and mark threads as seen. There are two
-implementations of the same features.
+A personal GUI for reading the HEY Imbox. It signs in to HEY with OAuth and calls the HEY API
+directly (see `hey-compatible-client-api.md`). You can read threads, search, and mark threads as
+seen. There are two implementations of the same features.
 
 | Directory | Implementation | OS |
 | --- | --- | --- |
 | `Go/` | Go + [Gio](https://gioui.org) | macOS, Linux |
 | `Apple/` | SwiftUI | macOS 27 or later |
 
-## Requirements
+## Sign-in
 
-- The hey CLI is installed and logged in with `hey auth login`.
-- GUI apps don't inherit the shell's `PATH`, so `hey` is looked up with `command -v hey` in a
-  login shell and in common install locations. If it isn't found, set its location in Settings.
+Press "Sign In with HEY". The app opens HEY's sign-in page in the browser and receives the
+redirect on a loopback port (`http://127.0.0.1:PORT/callback`). It uses the hey CLI's public
+OAuth client ID with PKCE.
 
 ## Build and install
 
@@ -50,8 +50,10 @@ make install   # copies it to /Applications (override with APP_DIR)
 
 ## Cache and settings
 
-The hey CLI output for the Imbox and threads is cached so they show instantly on the next launch.
+The Imbox and threads are cached so they show instantly on the next launch.
 
 - Go/: the cache is in `os.UserCacheDir()/hey-gui` (`~/Library/Caches/hey-gui` on macOS,
-  `~/.cache/hey-gui` on Linux). Settings are in `os.UserConfigDir()/hey-gui/config.json`.
-- Apple/: the cache is in `~/Library/Caches/com.ssig33.HeyGUI`.
+  `~/.cache/hey-gui` on Linux). Settings are in `os.UserConfigDir()/hey-gui/config.json`, and
+  the OAuth tokens and install ID in `credentials.json` and `install_id` next to it.
+- Apple/: the cache is in `~/Library/Caches/com.ssig33.HeyGUI`. The OAuth tokens and install ID
+  are in `~/Library/Application Support/com.ssig33.HeyGUI`.

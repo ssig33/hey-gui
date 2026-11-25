@@ -34,11 +34,11 @@ type ui struct {
 	m   *model
 	cfg *config
 
-	search     widget.Editor
-	pathEditor widget.Editor
-	reloadBtn  widget.Clickable
-	sortBtn    widget.Clickable
-	unreadBox  widget.Bool
+	search    widget.Editor
+	signInBtn widget.Clickable
+	cancelBtn widget.Clickable
+	sortBtn   widget.Clickable
+	unreadBox widget.Bool
 
 	list         widget.List
 	rowClicks    map[int64]*widget.Clickable
@@ -62,8 +62,6 @@ func newUI(w *app.Window, th *material.Theme, m *model, cfg *config) *ui {
 		rowClicks: map[int64]*widget.Clickable{}, entryOpen: map[int64]*widget.Clickable{}, htmlOpen: map[int64]*widget.Clickable{}}
 	u.search.SingleLine = true
 	u.search.Submit = true
-	u.pathEditor.SingleLine = true
-	u.pathEditor.SetText(cfg.HeyPath)
 	u.list.Axis = layout.Vertical
 	u.thread.Axis = layout.Vertical
 	return u
@@ -109,10 +107,11 @@ func (u *ui) handleWidgets(gtx layout.Context) {
 		u.m.toggleUnreadOnly()
 	}
 	u.unreadBox.Value = u.cfg.UnreadOnly
-	if u.reloadBtn.Clicked(gtx) {
-		u.cfg.HeyPath = u.pathEditor.Text()
-		u.cfg.save()
-		u.m.reload()
+	if u.signInBtn.Clicked(gtx) {
+		u.m.signIn()
+	}
+	if u.cancelBtn.Clicked(gtx) {
+		u.m.cancelSigningIn()
 	}
 }
 
@@ -130,9 +129,6 @@ func (u *ui) handleKeys(gtx layout.Context) {
 				gtx.Execute(key.FocusCmd{})
 			}
 		}
-		return
-	}
-	if gtx.Focused(&u.pathEditor) {
 		return
 	}
 	shift := key.ModShift
@@ -321,10 +317,8 @@ func (u *ui) authLabel() string {
 		return T("Checking")
 	case authLoggedIn:
 		return T("Logged in")
-	case authLoggedOut:
+	case authLoggedOut, authSigningIn:
 		return T("Logged out")
-	case authCLIMissing:
-		return T("hey not found")
 	}
 	return T("Error")
 }
@@ -333,16 +327,15 @@ func (u *ui) authLabel() string {
 
 func (u *ui) main(gtx layout.Context) layout.Dimensions {
 	m := u.m
-	again := T("Press r to check again.")
 	switch m.auth {
 	case authChecking:
-		return u.message(gtx, T("Checking hey CLI…"))
-	case authCLIMissing:
-		return u.cliMissing(gtx)
+		return u.message(gtx, T("Loading Imbox…"))
+	case authSigningIn:
+		return u.withButton(gtx, &u.cancelBtn, T("Cancel"), T("Waiting for sign-in in the browser…"))
 	case authLoggedOut:
-		return u.message(gtx, T("Not logged in. Run `hey auth login` in Terminal."), again)
+		return u.withButton(gtx, &u.signInBtn, T("Sign In with HEY"), T("Not signed in."))
 	case authError:
-		return u.message(gtx, m.authErr, again)
+		return u.withButton(gtx, &u.signInBtn, T("Sign In with HEY"), m.authErr)
 	}
 	if m.loading {
 		return u.message(gtx, T("Loading Imbox…"))
@@ -371,22 +364,14 @@ func (u *ui) message(gtx layout.Context, lines ...string) layout.Dimensions {
 	})
 }
 
-func (u *ui) cliMissing(gtx layout.Context) layout.Dimensions {
+// withButton shows a message with a button under it.
+func (u *ui) withButton(gtx layout.Context, c *widget.Clickable, label, text string) layout.Dimensions {
 	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(u.secondary(T("hey command not found. Set its location below."))),
+			layout.Rigid(u.secondary(text)),
 			layout.Rigid(layout.Spacer{Height: 12}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				w := gtx.Dp(420)
-				gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
-				return widget.Border{Color: colorSeparator, CornerRadius: 4, Width: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(6).Layout(gtx, material.Editor(u.th, &u.pathEditor, T("hey location (empty to search automatically)")).Layout)
-				})
-			}),
-			layout.Rigid(u.secondary(T("Example: /opt/homebrew/bin/hey"))),
-			layout.Rigid(layout.Spacer{Height: 12}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				b := material.Button(u.th, &u.reloadBtn, T("Reload with This Setting"))
+				b := material.Button(u.th, c, label)
 				b.TextSize = 12
 				return b.Layout(gtx)
 			}),
@@ -585,7 +570,7 @@ func (u *ui) entryView(gtx layout.Context, e *entry) layout.Dimensions {
 		u.entryOpen[e.ID] = open
 	}
 	if open.Clicked(gtx) {
-		openURL(e.webURL())
+		openURL(e.AppURL)
 	}
 	body := e.rendered
 	if body == nil {

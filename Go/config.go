@@ -9,7 +9,6 @@ import (
 // config is saved to hey-gui/config.json under os.UserConfigDir
 // (~/Library/Application Support on macOS, ~/.config on Linux).
 type config struct {
-	HeyPath     string  `json:"hey_path"`
 	NewestFirst bool    `json:"newest_first"`
 	UnreadOnly  bool    `json:"unread_only"`
 	ListWidth   float32 `json:"list_width"`   // dp

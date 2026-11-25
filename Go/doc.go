@@ -1,12 +1,9 @@
 package main
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 // A message body is rendered as a list of blocks, each holding styled spans.
-// Both Markdown and HTML bodies are converted into this form.
+// HTML bodies are converted into this form.
 
 type span struct {
 	text   string
@@ -117,26 +114,4 @@ func (b *docBuilder) lastChar() byte {
 func (b *docBuilder) finish() []block {
 	b.flush()
 	return b.blocks
-}
-
-var markdownHint = regexp.MustCompile("(?m)\\[[^\\]\\n]+\\]\\([^)\\s]+\\)|^#{1,6} |^ {0,3}[-*+] \\S|^ {0,3}\\d+[.)] \\S|^ {0,3}> |\\*\\*[^*\\n]+\\*\\*|^ {0,3}```|\\\\[\\\\`*_{}\\[\\]()#+\\-.!]")
-
-// looksLikeMarkdown reports whether a body uses Markdown syntax and should be rendered as Markdown.
-func looksLikeMarkdown(s string) bool {
-	return markdownHint.MatchString(s)
-}
-
-// isAttachmentOnly reports whether the Markdown body is only an attachment placeholder,
-// which is how HTML emails come back from `hey thread read`.
-func isAttachmentOnly(body string) bool {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return true
-	}
-	for _, line := range strings.Split(body, "\n") {
-		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "📎") {
-			return false
-		}
-	}
-	return true
 }

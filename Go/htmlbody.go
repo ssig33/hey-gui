@@ -7,43 +7,30 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
 
-// entryHTML splits the output of `hey thread read --html` into the body of each entry.
-// HTML emails are stored as Trix attachments whose content is escaped HTML wrapped in
-// <shadow-content><template>; expandHTML turns them back into plain HTML.
-func entryHTML(doc []byte) map[int64]string {
-	root, err := html.Parse(bytes.NewReader(doc))
+// messageHTML returns a message's content as plain HTML. HTML emails are stored as Trix
+// attachments whose content is escaped HTML wrapped in <shadow-content><template>;
+// expandHTML turns them back into plain HTML.
+func messageHTML(content string) string {
+	root := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
+	nodes, err := html.ParseFragment(strings.NewReader(content), root)
 	if err != nil {
-		return nil
+		return content
 	}
-	result := map[int64]string{}
-	var walk func(n *html.Node)
-	walk = func(n *html.Node) {
-		if n.Type == html.ElementNode && n.DataAtom == atom.Article {
-			id, _ := strconv.ParseInt(attr(n, "data-entry-id"), 10, 64)
-			var buf bytes.Buffer
-			expandHTML(n)
-			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				if c.Type == html.ElementNode && c.DataAtom == atom.Header {
-					continue
-				}
-				_ = html.Render(&buf, c)
-			}
-			result[id] = buf.String()
-			return
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
+	for _, n := range nodes {
+		root.AppendChild(n)
 	}
-	walk(root)
-	return result
+	expandHTML(root)
+	var buf bytes.Buffer
+	for c := root.FirstChild; c != nil; c = c.NextSibling {
+		_ = html.Render(&buf, c)
+	}
+	return buf.String()
 }
 
 // expandHTML rewrites Trix attachments and template wrappers in place.

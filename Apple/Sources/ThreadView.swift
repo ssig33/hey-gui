@@ -134,7 +134,7 @@ struct EntryView: View {
                     }
                 }
             }
-            BodyView(rendered: entry.rendered ?? .plain(entry.body ?? ""))
+            BodyView(rendered: entry.rendered ?? .plain(entry.summary ?? ""))
                 .foregroundStyle(entry.kind == "message" || entry.kind == nil ? .primary : .secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 6)

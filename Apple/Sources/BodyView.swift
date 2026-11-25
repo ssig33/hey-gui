@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Lays out a message body: rich blocks for Markdown and HTML, or plain text.
+/// Lays out a message body: rich blocks, or plain text.
 struct BodyView: View {
     let rendered: RenderedBody
 

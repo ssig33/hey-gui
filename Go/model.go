@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"os/exec"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -14,23 +18,24 @@ const (
 	authChecking authState = iota
 	authLoggedIn
 	authLoggedOut
-	authCLIMissing
+	authSigningIn
 	authError
 )
 
 // model holds the app state. It is only touched on the UI goroutine; background
 // work hands results back through post.
 type model struct {
-	post func(func())
-	cfg  *config
-	cli  heyCLI
+	post   func(func())
+	cfg    *config
+	client *heyClient
 
-	auth        authState
-	authErr     string
-	loading     bool
-	loadingRest bool
-	loadErr     string
-	generation  int
+	auth         authState
+	authErr      string
+	cancelSignIn context.CancelFunc
+	loading      bool
+	loadingRest  bool
+	loadErr      string
+	generation   int
 
 	rows          []row
 	serverResults []row
@@ -78,7 +83,6 @@ func (m *model) reload() {
 	m.loadErr = ""
 	m.threadErrs = map[int64]string{}
 	m.prefetchQueue = nil
-	override := m.cfg.HeyPath
 	showCached := len(m.rows) == 0
 	go func() {
 		var cached []posting
@@ -96,53 +100,131 @@ func (m *model) reload() {
 				}
 			}
 		}
-		path := locateHey(override)
-		if path == "" {
-			m.post(func() { m.auth = authCLIMissing })
-			return
-		}
-		cli := heyCLI{path: path}
-		ok, err := cli.authenticated()
+		creds := loadCredentials()
 		m.post(func() {
 			if gen != m.generation {
 				return
 			}
-			m.cli = cli
+			if creds == nil {
+				m.client = nil
+				m.auth = authLoggedOut
+				return
+			}
+			if m.client == nil {
+				m.client = &heyClient{creds: creds}
+			}
+			m.auth = authLoggedIn
+			m.loading = len(m.rows) == 0
+			if m.selected != 0 {
+				m.selectionChanged()
+			}
+			go m.loadImbox(m.client, gen, cached)
+		})
+	}()
+}
+
+// signIn opens HEY's sign-in page in the browser and reloads once it redirects back.
+func (m *model) signIn() {
+	if m.auth == authSigningIn {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.cancelSignIn = cancel
+	m.auth = authSigningIn
+	m.authErr = ""
+	go func() {
+		creds, err := signIn(ctx)
+		if err == nil {
+			saveCredentials(creds)
+		}
+		m.post(func() {
+			cancel()
+			m.cancelSignIn = nil
 			switch {
-			case err == errNotLoggedIn || (err == nil && !ok):
+			case errors.Is(err, context.Canceled):
 				m.auth = authLoggedOut
 			case err != nil:
 				m.auth = authError
 				m.authErr = errorText(err)
 			default:
-				m.auth = authLoggedIn
-				m.loading = len(m.rows) == 0
-				if m.selected != 0 {
-					m.selectionChanged()
-				}
-				go m.loadImbox(cli, gen, cached)
+				m.client = &heyClient{creds: creds}
+				m.reload()
 			}
 		})
 	}()
 }
 
-// loadImbox shows the first 100 postings, then the rest. --all takes about 20 seconds for 1000 postings.
-// Until the rest arrives, cached postings older than the first 100 stay in the list.
-func (m *model) loadImbox(cli heyCLI, gen int, cached []posting) {
-	data, err := cli.imboxData(100)
-	var first []posting
-	if err == nil {
-		first, err = parsePostings(data)
+func (m *model) cancelSigningIn() {
+	if m.cancelSignIn != nil {
+		m.cancelSignIn()
 	}
+}
+
+// failed records an error from the API. One that says the sign-in is gone asks to sign in again.
+func (m *model) failed(err error) {
+	if errors.Is(err, errNotLoggedIn) {
+		m.client = nil
+		m.auth = authLoggedOut
+		return
+	}
+	m.loadErr = errorText(err)
+}
+
+// loadImbox reads the Imbox a page at a time. It shows the list once 100 postings have
+// arrived, keeping cached postings older than those until the rest arrives.
+func (m *model) loadImbox(client *heyClient, gen int, cached []posting) {
+	var all []posting
+	shown := false
+	cursor := ""
+	for page := 0; page < maxPages; page++ {
+		postings, next, err := client.imboxPage(cursor)
+		if err != nil {
+			m.post(func() {
+				if gen != m.generation {
+					return
+				}
+				m.loading = false
+				m.loadingRest = false
+				m.failed(err)
+			})
+			return
+		}
+		all = append(all, postings...)
+		if next == "" || len(postings) == 0 {
+			break
+		}
+		cursor = next
+		if !shown && len(all) >= 100 {
+			shown = true
+			m.showFirst(gen, slices.Clone(all), cached)
+		}
+	}
+	data, _ := json.Marshal(cachedImbox{Postings: all})
 	m.post(func() {
 		if gen != m.generation {
 			return
 		}
 		m.loading = false
-		if err != nil {
-			m.loadErr = errorText(err)
+		m.loadingRest = false
+		m.setRows(all)
+		m.prefetchList()
+		keep := map[int64]bool{}
+		for _, r := range m.rows {
+			keep[r.topicID] = true
+		}
+		go func() {
+			saveCachedImbox(data)
+			pruneCachedThreads(keep)
+		}()
+	})
+}
+
+func (m *model) showFirst(gen int, first, cached []posting) {
+	m.post(func() {
+		if gen != m.generation {
 			return
 		}
+		m.loading = false
 		ids := map[int64]bool{}
 		for _, p := range first {
 			ids[p.TopicID] = true
@@ -156,34 +238,6 @@ func (m *model) loadImbox(cli heyCLI, gen int, cached []posting) {
 		m.setRows(merged)
 		m.prefetchList()
 		m.loadingRest = true
-	})
-	if err != nil {
-		return
-	}
-	data, err = cli.imboxData(0)
-	var all []posting
-	if err == nil {
-		all, err = parsePostings(data)
-	}
-	m.post(func() {
-		if gen != m.generation {
-			return
-		}
-		m.loadingRest = false
-		if err != nil {
-			m.loadErr = errorText(err)
-			return
-		}
-		m.setRows(all)
-		m.prefetchList()
-		keep := map[int64]bool{}
-		for _, r := range m.rows {
-			keep[r.topicID] = true
-		}
-		go func() {
-			saveCachedImbox(data)
-			pruneCachedThreads(keep)
-		}()
 	})
 }
 
@@ -267,31 +321,28 @@ func (m *model) isFresh(topicID int64) bool {
 }
 
 // fetchThread loads the latest version of a thread: from the disk cache if it matches the
-// current list, otherwise from hey. Concurrent requests for the same topic share one call.
+// current list, otherwise from HEY. Concurrent requests for the same topic share one call.
 func (m *model) fetchThread(topicID int64, prefetch bool) {
-	if m.isFresh(topicID) || m.inFlight[topicID] || m.cli.path == "" {
+	if m.isFresh(topicID) || m.inFlight[topicID] || m.client == nil {
 		if prefetch {
 			m.prefetchDone()
 		}
 		return
 	}
 	m.inFlight[topicID] = true
-	cli, version := m.cli, m.versions[topicID]
+	client, version := m.client, m.versions[topicID]
 	go func() {
 		var entries []entry
 		var err error
 		if t, ok := loadCachedThread(topicID); ok && version != "" && t.Version == version {
-			entries, err = parseThread(t.JSON, t.HTML)
+			entries = t.Entries
 		} else {
-			var jsonData, htmlData []byte
-			jsonData, htmlData, err = cli.threadData(topicID)
+			entries, err = client.thread(topicID)
 			if err == nil {
-				entries, err = parseThread(jsonData, htmlData)
-			}
-			if err == nil {
-				saveCachedThread(topicID, cachedThread{Version: version, JSON: jsonData, HTML: htmlData})
+				saveCachedThread(topicID, cachedThread{Version: version, Entries: entries})
 			}
 		}
+		renderEntries(entries)
 		m.post(func() {
 			delete(m.inFlight, topicID)
 			if err != nil {
@@ -357,7 +408,7 @@ func (m *model) enqueuePrefetch(ids []int64, front bool) {
 }
 
 func (m *model) pumpPrefetch() {
-	for m.prefetchRunning < prefetchLimit && m.cli.path != "" && len(m.prefetchQueue) > 0 {
+	for m.prefetchRunning < prefetchLimit && m.client != nil && len(m.prefetchQueue) > 0 {
 		id := m.prefetchQueue[0]
 		m.prefetchQueue = m.prefetchQueue[1:]
 		if m.isFresh(id) || m.inFlight[id] {
@@ -394,15 +445,10 @@ func (m *model) selectionChanged() {
 			// Show the disk copy, even if out of date, while fetching the latest.
 			go func() {
 				t, ok := loadCachedThread(id)
-				var entries []entry
-				if ok {
-					var err error
-					entries, err = parseThread(t.JSON, t.HTML)
-					ok = err == nil
-				}
+				renderEntries(t.Entries)
 				m.post(func() {
 					if _, loaded := m.threads[id]; ok && !loaded {
-						m.threads[id] = threadSnapshot{t.Version, entries}
+						m.threads[id] = threadSnapshot{t.Version, t.Entries}
 					}
 					m.fetchThread(id, false)
 				})
@@ -421,27 +467,27 @@ func (m *model) setQuery(q string) {
 
 func (m *model) searchServer() {
 	q := strings.TrimSpace(m.query)
-	if q == "" || m.cli.path == "" {
+	if q == "" || m.client == nil {
 		return
 	}
 	m.searching = true
-	cli := m.cli
+	client := m.client
 	go func() {
-		hits, err := cli.search(q)
+		hits, err := client.search(q)
 		m.post(func() {
 			m.searching = false
 			if strings.TrimSpace(m.query) != q {
 				return
 			}
 			if err != nil {
-				m.loadErr = errorText(err)
+				m.failed(err)
 				return
 			}
 			seen := map[int64]bool{}
 			m.serverResults = nil
 			for _, h := range hits {
-				if !seen[h.TopicID] {
-					seen[h.TopicID] = true
+				if !seen[h.Topic.ID] {
+					seen[h.Topic.ID] = true
 					m.serverResults = append(m.serverResults, rowFromHit(h))
 				}
 			}
@@ -515,12 +561,12 @@ func (m *model) markSeenAndAdvance() {
 	if postingID == 0 {
 		postingID = m.postingIDs[r.topicID]
 	}
-	if m.unread[r.topicID] && postingID != 0 {
+	if m.unread[r.topicID] && postingID != 0 && m.client != nil {
 		delete(m.unread, r.topicID)
 		m.refilter()
-		cli := m.cli
+		client := m.client
 		go func() {
-			if err := cli.markSeen(postingID); err != nil {
+			if err := client.markSeen(postingID); err != nil {
 				m.post(func() {
 					m.unread[r.topicID] = true
 					m.refilter()
@@ -545,11 +591,9 @@ func openURL(url string) {
 	}
 }
 
-func hasHTMLEmail(entries []entry) bool {
-	for _, e := range entries {
-		if isAttachmentOnly(e.Body) {
-			return true
-		}
+// renderEntries converts each entry's body for display.
+func renderEntries(entries []entry) {
+	for i := range entries {
+		entries[i].rendered = renderBody(&entries[i])
 	}
-	return false
 }

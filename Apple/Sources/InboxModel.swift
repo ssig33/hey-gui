@@ -5,7 +5,7 @@ enum AuthState: Equatable {
     case checking
     case loggedIn
     case loggedOut
-    case cliMissing
+    case signingIn
     case error(String)
 }
 
@@ -56,7 +56,8 @@ final class InboxModel {
     var focusListToken = 0
     private var seq = 0
 
-    private var cli: HeyCLI?
+    private var api: HeyAPI?
+    private var signInTask: Task<Void, Never>?
     private var loadGeneration = 0
 
     /// Threads in memory, tagged with the list version they were fetched for.
@@ -82,64 +83,94 @@ final class InboxModel {
         loadError = nil
         prefetchQueue = []
         var cached: [Posting] = []
-        if rows.isEmpty, let data = await Task.detached(operation: { DiskCache.loadImbox() }).value,
-           let postings = try? HeyCLI.postings(from: data) {
-            // Show the list from the last launch while checking login and fetching the latest one.
+        if rows.isEmpty, let postings = await Task.detached(operation: { DiskCache.loadImbox() }).value, !postings.isEmpty {
+            // Show the list from the last launch while fetching the latest one.
             cached = postings
             setRows(postings)
             auth = .loggedIn
         }
         if rows.isEmpty { auth = .checking }
-        let override = UserDefaults.standard.string(forKey: "heyPath") ?? ""
-        let url = await Task.detached { HeyLocator.locate(override: override) }.value
-        guard let url else {
-            auth = .cliMissing
-            return
-        }
-        let cli = HeyCLI(executable: url)
-        self.cli = cli
-        do {
-            let status = try await cli.authStatus()
-            guard status.authenticated else {
+        if api == nil {
+            guard let credentials = HeyAuth.loadCredentials() else {
                 auth = .loggedOut
                 return
             }
-            auth = .loggedIn
-        } catch HeyError.notLoggedIn {
-            auth = .loggedOut
-            return
-        } catch {
-            auth = .error(error.localizedDescription)
-            return
+            api = HeyAPI(credentials: credentials)
         }
+        guard let api else { return }
+        auth = .loggedIn
 
-        // --all takes about 20 seconds for 1000 postings, so show the first 100 and load the rest afterwards.
+        // The Imbox comes a page at a time: show the list once 100 postings have arrived and load the rest afterwards.
         isLoading = rows.isEmpty
         do {
-            let first = try HeyCLI.postings(from: try await cli.imboxData(limit: 100))
-            guard generation == loadGeneration else { return }
-            // Until the rest arrives, keep the older cached postings below the first 100.
-            let firstIDs = Set(first.compactMap(\.topicId))
-            setRows(first + cached.filter { !firstIDs.contains($0.topicId ?? 0) })
-            prefetchList()
-            isLoading = false
-            isLoadingRest = true
-            let data = try await cli.imboxData(limit: nil)
-            let all = try HeyCLI.postings(from: data)
-            guard generation == loadGeneration else { return }
+            var all: [Posting] = []
+            var cursor: String?
+            var shown = false
+            for _ in 0..<HeyAPI.maxPages {
+                let page = try await api.imboxPage(cursor: cursor)
+                guard generation == loadGeneration else { return }
+                all += page.postings
+                guard let next = page.next, !page.postings.isEmpty else { break }
+                cursor = next
+                if !shown && all.count >= 100 {
+                    shown = true
+                    // Until the rest arrives, keep the older cached postings below the first 100.
+                    let firstIDs = Set(all.compactMap(\.topicId))
+                    setRows(all + cached.filter { !firstIDs.contains($0.topicId ?? 0) })
+                    prefetchList()
+                    isLoading = false
+                    isLoadingRest = true
+                }
+            }
             setRows(all)
             prefetchList()
             let ids = Set(rows.map(\.id))
+            let postings = all
             Task.detached(priority: .background) {
-                DiskCache.saveImbox(data)
+                DiskCache.saveImbox(postings)
                 DiskCache.pruneThreads(keeping: ids)
             }
         } catch {
             guard generation == loadGeneration else { return }
-            loadError = error.localizedDescription
+            failed(error)
         }
         isLoading = false
         isLoadingRest = false
+    }
+
+    /// Opens HEY's sign-in page in the browser and reloads once it redirects back.
+    func signIn() {
+        guard auth != .signingIn else { return }
+        auth = .signingIn
+        signInTask = Task {
+            do {
+                let credentials = try await HeyAuth.signIn()
+                HeyAuth.saveCredentials(credentials)
+                api = HeyAPI(credentials: credentials)
+                signInTask = nil
+                await reload()
+            } catch is CancellationError {
+                signInTask = nil
+                auth = .loggedOut
+            } catch {
+                signInTask = nil
+                auth = .error(error.localizedDescription)
+            }
+        }
+    }
+
+    func cancelSignIn() {
+        signInTask?.cancel()
+    }
+
+    /// Records an error from the API. One that says the sign-in is gone asks to sign in again.
+    private func failed(_ error: Error) {
+        if case HeyError.notLoggedIn = error {
+            api = nil
+            auth = .loggedOut
+        } else {
+            loadError = error.localizedDescription
+        }
     }
 
     private func setRows(_ postings: [Posting]) {
@@ -170,37 +201,43 @@ final class InboxModel {
     func diskEntries(for topicID: Int) async -> (entries: [Entry], fresh: Bool)? {
         if let memory = cachedEntries(for: topicID) { return memory }
         let stored = await Task.detached(priority: .userInitiated) { () -> (String?, [Entry])? in
-            guard let thread = DiskCache.loadThread(topicID),
-                  let entries = try? HeyCLI.entries(json: thread.json, html: thread.html) else { return nil }
-            return (thread.version, entries)
+            guard let thread = DiskCache.loadThread(topicID), !thread.entries.isEmpty else { return nil }
+            return (thread.version, Self.rendered(thread.entries))
         }.value
         guard let (version, entries) = stored else { return nil }
         if threads[topicID] == nil { threads[topicID] = (version, entries) }
         return cachedEntries(for: topicID)
     }
 
-    /// The latest entries of a thread: from memory or disk if they match the current list, otherwise from hey.
+    /// The latest entries of a thread: from memory or disk if they match the current list, otherwise from HEY.
     func entries(for topicID: Int, priority: TaskPriority = .userInitiated) async throws -> [Entry] {
         if let cached = cachedEntries(for: topicID), cached.fresh { return cached.entries }
         if let task = inFlight[topicID] { return try await task.value }
         let version = versions[topicID]
-        let cli = cli
+        let api = api
         let task = Task.detached(priority: priority) { () -> [Entry] in
-            if let version, let thread = DiskCache.loadThread(topicID), thread.version == version,
-               let entries = try? HeyCLI.entries(json: thread.json, html: thread.html) {
-                return entries
+            if let version, let thread = DiskCache.loadThread(topicID), thread.version == version, !thread.entries.isEmpty {
+                return Self.rendered(thread.entries)
             }
-            guard let cli else { throw HeyError.notFound }
-            let (json, html) = try await cli.threadData(topicID: topicID)
-            let entries = try HeyCLI.entries(json: json, html: html)
-            DiskCache.saveThread(topicID, .init(version: version, json: json, html: html))
-            return entries
+            guard let api else { throw HeyError.notLoggedIn }
+            let entries = try await api.thread(topicID: topicID)
+            DiskCache.saveThread(topicID, .init(version: version, entries: entries))
+            return Self.rendered(entries)
         }
         inFlight[topicID] = task
         defer { inFlight[topicID] = nil }
         let entries = try await task.value
         threads[topicID] = (version, entries)
         return entries
+    }
+
+    /// Converts each entry's body for display.
+    nonisolated private static func rendered(_ entries: [Entry]) -> [Entry] {
+        entries.map { entry in
+            var entry = entry
+            entry.rendered = RenderedBody.make(html: entry.html, summary: entry.summary)
+            return entry
+        }
     }
 
     /// Prefetches the threads around the selected one ahead of the rest of the queue.
@@ -230,7 +267,7 @@ final class InboxModel {
     }
 
     private func pumpPrefetch() {
-        while prefetchRunning < prefetchLimit, cli != nil, !prefetchQueue.isEmpty {
+        while prefetchRunning < prefetchLimit, api != nil, !prefetchQueue.isEmpty {
             let id = prefetchQueue.removeFirst()
             if cachedEntries(for: id)?.fresh == true || inFlight[id] != nil { continue }
             prefetchRunning += 1
@@ -265,17 +302,17 @@ final class InboxModel {
 
     func searchServer() async {
         let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty, let cli else { return }
+        guard !q.isEmpty, let api else { return }
         isSearchingServer = true
         defer { isSearchingServer = false }
         do {
-            let hits = try await cli.search(q)
+            let hits = try await api.search(q)
             guard q == query.trimmingCharacters(in: .whitespaces) else { return }
             var seen = Set<Int>()
             serverResults = hits.map(Row.init(hit:)).filter { seen.insert($0.id).inserted }
             selection = visibleRows.first?.id
         } catch {
-            loadError = error.localizedDescription
+            failed(error)
         }
     }
 
@@ -303,12 +340,12 @@ final class InboxModel {
               let index = visibleRows.firstIndex(where: { $0.id == row.id }) else { return }
         let nextID = visibleRows.indices.contains(index + 1) ? visibleRows[index + 1].id
             : (index > 0 ? visibleRows[index - 1].id : nil)
-        if unread.contains(row.id), let postingID = row.postingID ?? postingIDs[row.id], let cli {
+        if unread.contains(row.id), let postingID = row.postingID ?? postingIDs[row.id], let api {
             unread.remove(row.id)
             if unreadOnly { refilter() }
             Task {
                 do {
-                    try await cli.markSeen(postingIDs: [postingID])
+                    try await api.markSeen(postingIDs: [postingID])
                 } catch {
                     unread.insert(row.id)
                     if unreadOnly { refilter() }

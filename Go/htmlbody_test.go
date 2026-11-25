@@ -5,28 +5,27 @@ import (
 	"testing"
 )
 
-func TestEntryHTMLExpandsTrixAttachments(t *testing.T) {
-	doc := []byte(`<article data-entry-id="7"><header>meta</header>` +
+func TestMessageHTMLExpandsTrixAttachments(t *testing.T) {
+	content := `<p>Intro</p>` +
 		`<figure data-trix-attachment="{&quot;contentType&quot;:&quot;text/html&quot;,&quot;content&quot;:&quot;&lt;p&gt;Inner &lt;i&gt;mail&lt;/i&gt;&lt;/p&gt;&quot;}"></figure>` +
-		`<shadow-content><template><p>From template</p></template></shadow-content>` +
-		`</article>`)
-	got := entryHTML(doc)[7]
-	for _, want := range []string{"<p>Inner <i>mail</i></p>", "<p>From template</p>"} {
+		`<shadow-content><template><p>From template</p></template></shadow-content>`
+	got := messageHTML(content)
+	for _, want := range []string{"<p>Intro</p>", "<p>Inner <i>mail</i></p>", "<p>From template</p>"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("entryHTML = %q; missing %q", got, want)
+			t.Errorf("messageHTML = %q; missing %q", got, want)
 		}
 	}
-	for _, unwanted := range []string{"meta", "<figure", "<shadow-content", "<template"} {
+	for _, unwanted := range []string{"<figure", "<shadow-content", "<template"} {
 		if strings.Contains(got, unwanted) {
-			t.Errorf("entryHTML = %q; should not contain %q", got, unwanted)
+			t.Errorf("messageHTML = %q; should not contain %q", got, unwanted)
 		}
 	}
 }
 
-func TestEntryHTMLActionTextImage(t *testing.T) {
-	doc := []byte(`<article data-entry-id="3"><action-text-attachment content-type="image/png" url="https://example.com/a.png"></action-text-attachment></article>`)
-	if got := entryHTML(doc)[3]; got != `<img src="https://example.com/a.png" alt=""/>` {
-		t.Errorf("entryHTML = %q", got)
+func TestMessageHTMLActionTextImage(t *testing.T) {
+	got := messageHTML(`<action-text-attachment content-type="image/png" url="https://example.com/a.png"></action-text-attachment>`)
+	if got != `<img src="https://example.com/a.png" alt=""/>` {
+		t.Errorf("messageHTML = %q", got)
 	}
 }
 

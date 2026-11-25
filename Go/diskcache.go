@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Raw hey CLI output kept in hey-gui under os.UserCacheDir (~/Library/Caches on macOS,
+// The Imbox and threads kept in hey-gui under os.UserCacheDir (~/Library/Caches on macOS,
 // ~/.cache on Linux) so the list and threads show instantly on the next launch.
 
 func cacheDir() string {
@@ -31,12 +31,10 @@ func saveCachedImbox(data []byte) {
 	writeCacheFile(filepath.Join(cacheDir(), "imbox.json"), data)
 }
 
-// cachedThread is one thread's `hey thread read --json` and `--html` output, tagged with
-// the list version it was fetched for.
+// cachedThread is one thread's entries, tagged with the list version they were fetched for.
 type cachedThread struct {
-	Version string `json:"version"`
-	JSON    []byte `json:"json"`
-	HTML    []byte `json:"html,omitempty"`
+	Version string  `json:"version"`
+	Entries []entry `json:"entries"`
 }
 
 func threadCachePath(topicID int64) string {
@@ -46,7 +44,7 @@ func threadCachePath(topicID int64) string {
 func loadCachedThread(topicID int64) (cachedThread, bool) {
 	var t cachedThread
 	data, err := os.ReadFile(threadCachePath(topicID))
-	if err != nil || json.Unmarshal(data, &t) != nil {
+	if err != nil || json.Unmarshal(data, &t) != nil || len(t.Entries) == 0 {
 		return t, false
 	}
 	return t, true

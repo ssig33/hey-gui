@@ -32,22 +32,22 @@
         }
       }
     },
+    "Cancel": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キャンセル"
+          }
+        }
+      }
+    },
     "Checking": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "確認中"
-          }
-        }
-      }
-    },
-    "Checking hey CLI…": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hey CLI を確認しています…"
           }
         }
       }
@@ -72,62 +72,12 @@
         }
       }
     },
-    "Example: /opt/homebrew/bin/hey": {
+    "HEY returned HTTP %lld: %@": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "例: /opt/homebrew/bin/hey"
-          }
-        }
-      }
-    },
-    "hey command not found. Set its location in Settings (⌘,).": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hey コマンドが見つかりません。設定 (⌘,) で場所を指定してください。"
-          }
-        }
-      }
-    },
-    "hey exited with code %d: %@": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hey が終了コード %1$d で失敗しました: %2$@"
-          }
-        }
-      }
-    },
-    "hey location": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hey の場所"
-          }
-        }
-      }
-    },
-    "hey not found": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hey なし"
-          }
-        }
-      }
-    },
-    "Leave empty to search automatically": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "空なら自動で探す"
+            "value": "HEY が HTTP %1$lld を返しました: %2$@"
           }
         }
       }
@@ -182,12 +132,12 @@
         }
       }
     },
-    "Not logged in. Run `hey auth login` in Terminal.": {
+    "Not signed in.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ログインしていません。ターミナルで `hey auth login` を実行してください。"
+            "value": "サインインしていません。"
           }
         }
       }
@@ -232,26 +182,6 @@
         }
       }
     },
-    "Press r to check again.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "r で再確認します。"
-          }
-        }
-      }
-    },
-    "Reload with This Setting": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この設定で読み直す"
-          }
-        }
-      }
-    },
     "Search (/)": {
       "localizations": {
         "ja": {
@@ -282,6 +212,36 @@
         }
       }
     },
+    "Sign In with HEY": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEY でサインイン"
+          }
+        }
+      }
+    },
+    "Sign-in failed: %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインインに失敗しました: %@"
+          }
+        }
+      }
+    },
+    "Signed in to HEY. You can close this tab.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HEY にサインインしました。このタブは閉じてかまいません。"
+          }
+        }
+      }
+    },
     "Sort": {
       "localizations": {
         "ja": {
@@ -308,6 +268,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "未読のみ (u)"
+          }
+        }
+      }
+    },
+    "Waiting for sign-in in the browser…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザでのサインインを待っています…"
           }
         }
       }

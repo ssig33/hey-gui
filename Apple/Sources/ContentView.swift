@@ -69,8 +69,7 @@ struct ContentView: View {
         switch model.auth {
         case .checking: "Checking"
         case .loggedIn: "Logged in"
-        case .loggedOut: "Logged out"
-        case .cliMissing: "hey not found"
+        case .loggedOut, .signingIn: "Logged out"
         case .error: "Error"
         }
     }
@@ -79,13 +78,19 @@ struct ContentView: View {
     private var main: some View {
         switch model.auth {
         case .checking:
-            message(String(localized: "Checking hey CLI…"), progress: true)
-        case .cliMissing:
-            message(HeyError.notFound.localizedDescription + "\n\n" + String(localized: "Press r to check again."))
+            message(String(localized: "Loading Imbox…"), progress: true)
+        case .signingIn:
+            message(String(localized: "Waiting for sign-in in the browser…"), progress: true) {
+                Button("Cancel") { model.cancelSignIn() }
+            }
         case .loggedOut:
-            message(HeyError.notLoggedIn.localizedDescription + "\n\n" + String(localized: "Press r to check again."))
+            message(HeyError.notLoggedIn.localizedDescription) {
+                Button("Sign In with HEY") { model.signIn() }
+            }
         case let .error(text):
-            message(text + "\n\n" + String(localized: "Press r to check again."))
+            message(text) {
+                Button("Sign In with HEY") { model.signIn() }
+            }
         case .loggedIn:
             if model.isLoading {
                 message(String(localized: "Loading Imbox…"), progress: true)
@@ -109,13 +114,14 @@ struct ContentView: View {
         }
     }
 
-    /// Shows an already localized message, rendering inline Markdown such as `code`.
-    private func message(_ text: String, progress: Bool = false) -> some View {
+    /// Shows an already localized message, with an optional button under it.
+    private func message(_ text: String, progress: Bool = false, @ViewBuilder button: () -> some View = { EmptyView() }) -> some View {
         VStack(spacing: 12) {
             if progress { ProgressView() }
-            Text((try? AttributedString(markdown: text)) ?? AttributedString(text))
+            Text(verbatim: text)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
+            button()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()

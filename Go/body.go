@@ -20,8 +20,7 @@ var (
 	colorCodeBg   = color.NRGBA{R: 0xf3, G: 0xf3, B: 0xf3, A: 0xff}
 )
 
-// renderedBody is a message body ready to lay out: rich blocks for Markdown and HTML,
-// or selectable plain text.
+// renderedBody is a message body ready to lay out: rich blocks, or selectable plain text.
 type renderedBody struct {
 	plain  bool
 	text   string
@@ -31,15 +30,9 @@ type renderedBody struct {
 }
 
 func renderBody(e *entry) *renderedBody {
-	var blocks []block
-	switch {
-	case e.HTML != "" && isAttachmentOnly(e.Body):
-		blocks = htmlBlocks(e.HTML)
-	case looksLikeMarkdown(e.Body):
-		blocks = markdownBlocks(e.Body)
-	}
+	blocks := htmlBlocks(e.HTML)
 	if len(blocks) == 0 {
-		return &renderedBody{plain: true, text: e.Body}
+		return &renderedBody{plain: true, text: e.Summary}
 	}
 	return &renderedBody{blocks: blocks, states: make([]richtext.InteractiveText, len(blocks))}
 }

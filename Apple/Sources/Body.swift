@@ -1,7 +1,7 @@
 import Foundation
 
 // A message body is rendered as a list of blocks, each holding styled spans.
-// Both Markdown and HTML bodies are converted into this form.
+// HTML bodies are converted into this form.
 
 struct Span: Hashable, Sendable {
     var text: String
@@ -30,34 +30,9 @@ enum RenderedBody: Hashable, Sendable {
     case plain(String)
     case blocks([Block])
 
-    static func make(markdown: String, html: String?) -> RenderedBody {
-        var blocks: [Block] = []
-        if let html, BodyText.isAttachmentOnly(markdown) {
-            blocks = HTMLBody.blocks(html)
-        } else if BodyText.looksLikeMarkdown(markdown) {
-            blocks = MarkdownBody.blocks(markdown)
-        }
-        return blocks.isEmpty ? .plain(markdown) : .blocks(blocks)
-    }
-}
-
-enum BodyText {
-    private static let markdownHint = try! NSRegularExpression(
-        pattern: #"\[[^\]\n]+\]\([^)\s]+\)|^#{1,6} |^ {0,3}[-*+] \S|^ {0,3}\d+[.)] \S|^ {0,3}> |\*\*[^*\n]+\*\*|^ {0,3}```|\\[\\`*_{}\[\]()#+\-.!]"#,
-        options: [.anchorsMatchLines])
-
-    /// Whether a body uses Markdown syntax and should be rendered as Markdown.
-    static func looksLikeMarkdown(_ s: String) -> Bool {
-        markdownHint.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
-    }
-
-    /// Whether the Markdown body is only an attachment placeholder, which is how HTML
-    /// emails come back from `hey thread read`.
-    static func isAttachmentOnly(_ body: String) -> Bool {
-        body.split(separator: "\n").allSatisfy { line in
-            let t = line.trimmingCharacters(in: .whitespaces)
-            return t.isEmpty || t.hasPrefix("📎")
-        }
+    static func make(html: String?, summary: String?) -> RenderedBody {
+        let blocks = HTMLBody.blocks(html ?? "")
+        return blocks.isEmpty ? .plain(summary ?? "") : .blocks(blocks)
     }
 }
 
@@ -137,87 +112,12 @@ private extension String {
     }
 }
 
-// MARK: - Markdown
-
-enum MarkdownBody {
-    /// Converts Markdown into blocks. Soft line breaks are kept as line breaks, since mail
-    /// text is laid out line by line.
-    static func blocks(_ markdown: String) -> [Block] {
-        guard let attributed = try? AttributedString(
-            markdown: markdown,
-            options: .init(allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
-        ) else { return [] }
-
-        var b = DocBuilder()
-        var currentKey: Int?
-        var currentCell: Int?
-        var markedItems = Set<Int>()
-        for run in attributed.runs {
-            let components = run.presentationIntent?.components ?? []
-            let row = components.first { if case .tableRow = $0.kind { return true }; if case .tableHeaderRow = $0.kind { return true }; return false }
-            let key = row?.identity ?? components.first?.identity ?? -1
-            if key != currentKey {
-                currentKey = key
-                currentCell = nil
-                b.quote = components.filter { $0.kind == .blockQuote }.count
-                let items = components.filter { if case .listItem = $0.kind { return true }; return false }
-                b.indent = items.count
-                if let item = items.first, !markedItems.contains(item.identity), case let .listItem(ordinal) = item.kind {
-                    markedItems.insert(item.identity)
-                    let parent = components.drop(while: { $0.identity != item.identity }).dropFirst().first
-                    b.marker = parent?.kind == .orderedList ? "\(ordinal)." : "•"
-                }
-                switch components.first?.kind {
-                case let .header(level): b.start(.heading, level: level)
-                case .codeBlock: b.start(.code)
-                case .thematicBreak:
-                    b.rule()
-                    continue
-                default: b.start(.paragraph)
-                }
-            }
-            if row != nil, let cell = components.first(where: { if case .tableCell = $0.kind { return true }; return false }) {
-                if let currentCell, currentCell != cell.identity { b.text("  |  ") }
-                currentCell = cell.identity
-            }
-
-            let inline = run.inlinePresentationIntent ?? []
-            var style = Span(text: "")
-            style.bold = inline.contains(.stronglyEmphasized) || row.map { if case .tableHeaderRow = $0.kind { return true }; return false } ?? false
-            style.italic = inline.contains(.emphasized)
-            style.code = inline.contains(.code)
-            style.strike = inline.contains(.strikethrough)
-            style.link = run.link
-            b.style = style
-            if inline.contains(.softBreak) || inline.contains(.lineBreak) {
-                b.text("\n")
-            } else {
-                b.text(String(attributed[run.range].characters))
-            }
-        }
-        return b.finish()
-    }
-}
-
 // MARK: - HTML
 
 enum HTMLBody {
-    /// Splits the output of `hey thread read --html` into the body of each entry. HTML emails
-    /// are stored as Trix attachments whose content is escaped HTML wrapped in
-    /// <shadow-content><template>; they are expanded back into plain HTML.
-    static func entries(_ document: String) -> [Int: String] {
-        let article = try! NSRegularExpression(pattern: #"<article\b[^>]*\bdata-entry-id="(\d+)"[^>]*>([\s\S]*?)</article>"#)
-        let header = try! NSRegularExpression(pattern: #"<header>[\s\S]*?</header>"#)
-        var result: [Int: String] = [:]
-        for match in article.matches(in: document, range: NSRange(document.startIndex..., in: document)) {
-            guard let idRange = Range(match.range(at: 1), in: document),
-                  let bodyRange = Range(match.range(at: 2), in: document),
-                  let id = Int(document[idRange]) else { continue }
-            var body = String(document[bodyRange])
-            body = header.stringByReplacingMatches(in: body, range: NSRange(body.startIndex..., in: body), withTemplate: "")
-            result[id] = expand(body)
-        }
-        return result
+    static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
     }
 
     private static let figure = try! NSRegularExpression(pattern: #"<figure\b[^>]*\bdata-trix-attachment="([^"]*)"[^>]*>[\s\S]*?</figure>"#)
@@ -225,6 +125,8 @@ enum HTMLBody {
     private static let attribute = try! NSRegularExpression(pattern: #"([\w-]+)="([^"]*)""#)
     private static let wrapper = try! NSRegularExpression(pattern: #"</?(shadow-content|template)\b[^>]*>"#)
 
+    /// Turns a message's content into plain HTML. HTML emails are stored as Trix attachments
+    /// whose content is escaped HTML wrapped in <shadow-content><template>.
     static func expand(_ html: String) -> String {
         var s = html
         // Each pass unwraps one level of nested attachments.

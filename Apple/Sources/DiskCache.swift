@@ -1,6 +1,6 @@
 import Foundation
 
-/// Raw hey CLI output kept in ~/Library/Caches so the list and threads show instantly on the next launch.
+/// The Imbox and threads kept in ~/Library/Caches so the list and threads show instantly on the next launch.
 enum DiskCache {
     private static let root: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -10,20 +10,21 @@ enum DiskCache {
     private static var threadsDir: URL { root.appendingPathComponent("threads", isDirectory: true) }
     private static var imboxURL: URL { root.appendingPathComponent("imbox.json") }
 
-    static func loadImbox() -> Data? {
-        try? Data(contentsOf: imboxURL)
+    static func loadImbox() -> [Posting]? {
+        guard let data = try? Data(contentsOf: imboxURL) else { return nil }
+        return try? HeyAPI.decoder().decode(CachedImbox.self, from: data).postings
     }
 
-    static func saveImbox(_ data: Data) {
+    static func saveImbox(_ postings: [Posting]) {
+        guard let data = try? HeyAPI.encoder().encode(CachedImbox(postings: postings)) else { return }
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try? data.write(to: imboxURL, options: .atomic)
     }
 
-    /// One thread's `hey thread read --json` and `--html` output, tagged with the list version it was fetched for.
+    /// One thread's entries, tagged with the list version they were fetched for.
     struct Thread: Codable {
         let version: String?
-        let json: Data
-        let html: Data?
+        let entries: [Entry]
     }
 
     private static func threadURL(_ topicID: Int) -> URL {

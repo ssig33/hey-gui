@@ -17,30 +17,6 @@ struct HeyGUIApp: App {
                 .background(WindowFrameAutosave(name: "MainWindow"))
         }
         .defaultSize(width: 1200, height: 800)
-
-        Settings {
-            SettingsView()
-                .environment(model)
-        }
-    }
-}
-
-struct SettingsView: View {
-    @Environment(InboxModel.self) private var model
-    @AppStorage("heyPath") private var heyPath = ""
-
-    var body: some View {
-        Form {
-            TextField("hey location", text: $heyPath, prompt: Text("Leave empty to search automatically"))
-            Text("Example: /opt/homebrew/bin/hey")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button("Reload with This Setting") {
-                Task { await model.reload() }
-            }
-        }
-        .padding()
-        .frame(width: 460)
     }
 }
 

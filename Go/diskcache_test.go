@@ -21,7 +21,7 @@ func useTempCacheDir(t *testing.T) {
 func TestPruneCachedThreads(t *testing.T) {
 	useTempCacheDir(t)
 	for _, id := range []int64{1, 2, 3} {
-		saveCachedThread(id, cachedThread{Version: "v", JSON: []byte(`{}`)})
+		saveCachedThread(id, cachedThread{Version: "v", Entries: []entry{{ID: id}}})
 	}
 	other := filepath.Join(threadsCacheDir(), "notes.txt")
 	if err := os.WriteFile(other, nil, 0o644); err != nil {

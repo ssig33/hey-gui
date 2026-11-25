@@ -2,197 +2,307 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"html"
+	"io"
+	"net/http"
+	"net/url"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 var errNotLoggedIn = errors.New("not logged in")
 
-type cliError struct {
-	code   int
-	stderr string
+var (
+	httpClient = &http.Client{Timeout: 60 * time.Second}
+	userAgent  = fmt.Sprintf("HeyGUIGo/0.0.1 (%s %s)", runtime.GOOS, runtime.GOARCH)
+)
+
+type httpError struct {
+	code int
+	path string
 }
 
-func (e *cliError) Error() string {
-	return T("hey exited with code %d: %s", e.code, e.stderr)
+func (e *httpError) Error() string {
+	return T("HEY returned HTTP %d: %s", e.code, e.path)
 }
 
 func errorText(err error) string {
 	if errors.Is(err, errNotLoggedIn) {
-		return T("Not logged in. Run `hey auth login` in Terminal.")
+		return T("Not signed in.")
 	}
 	return err.Error()
 }
 
-// heyCLI runs the hey CLI as a child process and decodes its JSON output.
-type heyCLI struct {
-	path string
+// heyClient calls the HEY API with an OAuth access token, refreshing it before it expires.
+type heyClient struct {
+	mu    sync.Mutex
+	creds *credentials
 }
 
-func (h heyCLI) run(args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(context.Background(), h.path, args...)
-	cmd.Env = append(os.Environ(), "PATH="+strings.Join([]string{
-		filepath.Dir(h.path), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", os.Getenv("PATH"),
-	}, ":"))
-	var out, stderr bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		if exitErr.ExitCode() == 3 {
-			return nil, errNotLoggedIn
+func (c *heyClient) token() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.creds == nil {
+		return "", errNotLoggedIn
+	}
+	if time.Until(c.creds.ExpiresAt) < 5*time.Minute {
+		fresh, err := requestToken(url.Values{
+			"grant_type":    {"refresh_token"},
+			"refresh_token": {c.creds.RefreshToken},
+		})
+		if err != nil {
+			if errors.Is(err, errNotLoggedIn) {
+				deleteCredentials()
+				c.creds = nil
+			}
+			return "", err
 		}
-		return nil, &cliError{code: exitErr.ExitCode(), stderr: strings.TrimSpace(stderr.String())}
+		if fresh.RefreshToken == "" {
+			fresh.RefreshToken = c.creds.RefreshToken
+		}
+		c.creds = fresh
+		saveCredentials(fresh)
 	}
+	return c.creds.AccessToken, nil
+}
+
+// do sends a request, retrying 429 and 503 with exponential backoff up to attempts times.
+func (c *heyClient) do(method, path string, body []byte, attempts int) ([]byte, http.Header, error) {
+	for attempt := 0; ; attempt++ {
+		token, err := c.token()
+		if err != nil {
+			return nil, nil, err
+		}
+		req, err := http.NewRequest(method, heyBaseURL+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", userAgent)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return nil, nil, err
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		switch code := resp.StatusCode; {
+		case code == http.StatusUnauthorized:
+			return nil, nil, errNotLoggedIn
+		case (code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable) && attempt+1 < attempts:
+			time.Sleep(time.Second << attempt)
+			continue
+		case code >= 300:
+			return nil, nil, &httpError{code: code, path: path}
+		}
+		return data, resp.Header, nil
+	}
+}
+
+func (c *heyClient) get(path string) ([]byte, http.Header, error) {
+	return c.do(http.MethodGet, path, nil, 3)
+}
+
+// maxPages bounds every paged listing, as the hey CLI does for --all.
+const maxPages = 101
+
+// imboxPage returns one page of the Imbox and the cursor of the next, empty at the end.
+func (c *heyClient) imboxPage(cursor string) ([]posting, string, error) {
+	path := "/imbox.json"
+	if cursor != "" {
+		path += "?page=" + url.QueryEscape(cursor)
+	}
+	data, _, err := c.get(path)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return out.Bytes(), nil
+	return parseBox(data)
 }
 
-func decode[T any](h heyCLI, args ...string) (T, error) {
-	data, err := h.run(args...)
-	if err != nil {
-		var zero T
-		return zero, err
+// parseBox decodes a box. Some responses nest the box under a "box" key.
+func parseBox(data []byte) ([]posting, string, error) {
+	type box struct {
+		Postings []posting `json:"postings"`
+		Next     string    `json:"next_history_url"`
 	}
-	return decodeData[T](data)
+	var b struct {
+		box
+		Box *box `json:"box"`
+	}
+	if err := json.Unmarshal(data, &b); err != nil {
+		return nil, "", err
+	}
+	if b.Box != nil {
+		b.box = *b.Box
+	}
+	for i := range b.Postings {
+		b.Postings[i].TopicID = topicIDOf(b.Postings[i])
+	}
+	cursor := ""
+	if u, err := url.Parse(b.Next); err == nil && b.Next != "" {
+		cursor = u.Query().Get("page")
+	}
+	return b.Postings, cursor, nil
 }
 
-func decodeData[T any](data []byte) (T, error) {
-	var envelope struct {
-		Data T `json:"data"`
-	}
-	err := json.Unmarshal(data, &envelope)
-	return envelope.Data, err
-}
-
-func (h heyCLI) authenticated() (bool, error) {
-	status, err := decode[struct {
-		Authenticated bool `json:"authenticated"`
-	}](h, "auth", "status", "--json")
-	return status.Authenticated, err
-}
-
-// imboxData returns the raw JSON of the Imbox; decode it with parsePostings.
-func (h heyCLI) imboxData(limit int) ([]byte, error) {
-	args := []string{"box", "view", "imbox", "--json"}
-	if limit > 0 {
-		args = append(args, "--limit", strconv.Itoa(limit))
-	} else {
-		args = append(args, "--all")
-	}
-	return h.run(args...)
+// cachedImbox is how the Imbox is kept on disk.
+type cachedImbox struct {
+	Postings []posting `json:"postings"`
 }
 
 func parsePostings(data []byte) ([]posting, error) {
-	box, err := decodeData[struct {
-		Postings []posting `json:"postings"`
-	}](data)
-	return box.Postings, err
+	var c cachedImbox
+	err := json.Unmarshal(data, &c)
+	return c.Postings, err
 }
 
-// threadData returns the raw `--json` and `--html` output of a thread. The HTML is
-// fetched only for HTML emails.
-func (h heyCLI) threadData(topicID int64) (jsonData, htmlData []byte, err error) {
-	id := strconv.FormatInt(topicID, 10)
-	jsonData, err = h.run("thread", "read", id, "--json")
-	if err != nil {
-		return nil, nil, err
+// topicIDOf reads the thread a posting opens out of its URL: app_url, or app_bundle_url
+// for a bundle. It is 0 when neither names a topic.
+func topicIDOf(p posting) int64 {
+	if id := topicIDIn(p.AppURL); id != 0 {
+		return id
 	}
-	entries, err := decodeData[[]entry](jsonData)
-	if err != nil {
-		return nil, nil, err
-	}
-	if hasHTMLEmail(entries) {
-		htmlData, _ = h.run("thread", "read", id, "--html")
-	}
-	return jsonData, htmlData, nil
+	return topicIDIn(p.AppBundleURL)
 }
 
-// parseThread decodes a thread and renders its bodies.
-func parseThread(jsonData, htmlData []byte) ([]entry, error) {
-	entries, err := decodeData[[]entry](jsonData)
-	if err != nil {
+func topicIDIn(appURL string) int64 {
+	i := strings.LastIndex(appURL, "/topics/")
+	if i < 0 {
+		return 0
+	}
+	s := appURL[i+len("/topics/"):]
+	if j := strings.IndexAny(s, "/?#"); j >= 0 {
+		s = s[:j]
+	}
+	id, _ := strconv.ParseInt(s, 10, 64)
+	return id
+}
+
+// nextPageFromLink returns the page parameter of the rel="next" URL in a Link header.
+func nextPageFromLink(header string) string {
+	for _, part := range strings.Split(header, ",") {
+		part = strings.TrimSpace(part)
+		if !strings.Contains(part, `rel="next"`) {
+			continue
+		}
+		start, end := strings.Index(part, "<"), strings.Index(part, ">")
+		if start < 0 || end < start {
+			continue
+		}
+		if u, err := url.Parse(part[start+1 : end]); err == nil {
+			return u.Query().Get("page")
+		}
+	}
+	return ""
+}
+
+// message is the part of GET /messages/{id} the thread view uses.
+type message struct {
+	Content   string `json:"content"`
+	Addressed struct {
+		Directly []contact `json:"directly"`
+		Copied   []contact `json:"copied"`
+	} `json:"addressed"`
+}
+
+// thread reads every entry of a thread, oldest first, with each message's body and
+// recipients. Reading does not mark the thread as seen.
+func (c *heyClient) thread(topicID int64) ([]entry, error) {
+	var entries []entry
+	cursor := ""
+	for page := 0; page < maxPages; page++ {
+		path := fmt.Sprintf("/topics/%d/entries", topicID)
+		if cursor != "" {
+			path += "?page=" + url.QueryEscape(cursor)
+		}
+		data, header, err := c.get(path)
+		if err != nil {
+			return nil, err
+		}
+		var list []entry
+		if err := json.Unmarshal(data, &list); err != nil {
+			return nil, err
+		}
+		entries = append(entries, list...)
+		cursor = nextPageFromLink(header.Get("Link"))
+		if cursor == "" || len(list) == 0 {
+			break
+		}
+	}
+	slices.Reverse(entries)
+
+	errs := make([]error, len(entries))
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i := range entries {
+		wg.Add(1)
+		go func(e *entry, errp *error) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			data, _, err := c.get(fmt.Sprintf("/messages/%d", e.ID))
+			var he *httpError
+			if errors.As(err, &he) && he.code == http.StatusNotFound {
+				// An entry can have no message; show what the entry itself carries.
+				e.HTML = e.Content
+				if e.HTML == "" {
+					e.HTML = html.EscapeString(e.Summary)
+				}
+				return
+			}
+			var m message
+			if err == nil {
+				err = json.Unmarshal(data, &m)
+			}
+			if err != nil {
+				*errp = err
+				return
+			}
+			e.HTML = messageHTML(m.Content)
+			if len(m.Addressed.Directly) > 0 || len(m.Addressed.Copied) > 0 {
+				e.Recipients = &recipients{To: m.Addressed.Directly, Cc: m.Addressed.Copied}
+			}
+		}(&entries[i], &errs[i])
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	var bodies map[int64]string
-	if htmlData != nil {
-		bodies = entryHTML(htmlData)
-	}
 	for i := range entries {
-		entries[i].HTML = bodies[entries[i].ID]
-		entries[i].rendered = renderBody(&entries[i])
+		entries[i].Content = ""
 	}
 	return entries, nil
 }
 
-func (h heyCLI) search(query string) ([]searchHit, error) {
-	return decode[[]searchHit](h, "search", query, "--in", "imbox", "--json")
-}
-
-func (h heyCLI) markSeen(postingID int64) error {
-	_, err := h.run("seen", strconv.FormatInt(postingID, 10), "--json")
-	return err
-}
-
-// locateHey finds the hey binary. GUI apps don't inherit the shell's PATH.
-func locateHey(override string) string {
-	executable := func(p string) bool {
-		st, err := os.Stat(p)
-		return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
-	}
-	home, _ := os.UserHomeDir()
-	if override = strings.TrimSpace(override); override != "" {
-		if strings.HasPrefix(override, "~/") {
-			override = filepath.Join(home, override[2:])
-		}
-		if executable(override) {
-			return override
-		}
-		return ""
-	}
-	if p := shellLookup(); p != "" && executable(p) {
-		return p
-	}
-	candidates := []string{"/opt/homebrew/bin/hey", "/usr/local/bin/hey", filepath.Join(home, ".local/bin/hey")}
-	miseDirs, _ := filepath.Glob(filepath.Join(home, ".local/share/mise/installs/*hey*/latest/hey"))
-	candidates = append(candidates, miseDirs...)
-	for _, c := range candidates {
-		if executable(c) {
-			return c
-		}
-	}
-	return ""
-}
-
-// shellLookup runs `command -v hey` in an interactive login shell, where tools like mise are set up.
-func shellLookup() string {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/zsh"
-	}
-	cmd := exec.Command(shell, "-ilc", "command -v hey")
-	out, err := cmd.Output()
+func (c *heyClient) search(query string) ([]searchHit, error) {
+	data, _, err := c.get("/advanced_search.json?" + url.Values{"q": {query}, "refine[in]": {"imbox"}}.Encode())
 	if err != nil {
-		return ""
+		return nil, err
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.HasPrefix(lines[i], "/") {
-			return strings.TrimSpace(lines[i])
-		}
+	var result struct {
+		Matches []searchHit `json:"matches"`
 	}
-	return ""
+	err = json.Unmarshal(data, &result)
+	return result.Matches, err
+}
+
+func (c *heyClient) markSeen(postingID int64) error {
+	body, _ := json.Marshal(map[string][]int64{"posting_ids": {postingID}})
+	_, _, err := c.do(http.MethodPost, "/postings/seen.json", body, 2)
+	return err
 }
 
 type contact struct {
@@ -223,33 +333,37 @@ func joinContacts(cs []contact) string {
 }
 
 type posting struct {
-	ID        int64    `json:"id"`
-	TopicID   int64    `json:"topic_id"`
-	Name      string   `json:"name"`
-	Summary   string   `json:"summary"`
-	Creator   *contact `json:"creator"`
-	AltSender string   `json:"alternative_sender_name"`
-	ActiveAt  string   `json:"active_at"`
-	Count     int      `json:"visible_entry_count"`
-	AppURL    string   `json:"app_url"`
-	Seen      *bool    `json:"seen"`
+	ID           int64    `json:"id"`
+	TopicID      int64    `json:"topic_id"`
+	Name         string   `json:"name"`
+	Summary      string   `json:"summary"`
+	Creator      *contact `json:"creator"`
+	AltSender    string   `json:"alternative_sender_name"`
+	ActiveAt     string   `json:"active_at"`
+	Count        int      `json:"visible_entry_count"`
+	AppURL       string   `json:"app_url"`
+	AppBundleURL string   `json:"app_bundle_url"`
+	Seen         *bool    `json:"seen"`
+}
+
+type recipients struct {
+	To []contact `json:"to"`
+	Cc []contact `json:"cc"`
 }
 
 type entry struct {
-	ID         int64    `json:"id"`
-	CreatedAt  string   `json:"created_at"`
-	Creator    *contact `json:"creator"`
-	AltSender  string   `json:"alternative_sender_name"`
-	Kind       string   `json:"kind"`
-	Recipients *struct {
-		To []contact `json:"to"`
-		Cc []contact `json:"cc"`
-	} `json:"recipients"`
-	Body   string `json:"body"`
-	AppURL string `json:"app_url"`
-	// HTML is the original HTML body, fetched only for HTML emails whose Markdown body
-	// is just an attachment placeholder.
-	HTML string `json:"-"`
+	ID         int64       `json:"id"`
+	CreatedAt  string      `json:"created_at"`
+	Creator    *contact    `json:"creator"`
+	AltSender  string      `json:"alternative_sender_name"`
+	Kind       string      `json:"kind"`
+	Summary    string      `json:"summary"`
+	Recipients *recipients `json:"recipients,omitempty"`
+	AppURL     string      `json:"app_url"`
+	// Content is what the entries list carries, used only when the entry has no message.
+	Content string `json:"content,omitempty"`
+	// HTML is the body, with Trix attachments expanded.
+	HTML string `json:"html"`
 	// rendered is the body converted for display, built off the UI goroutine.
 	rendered *renderedBody
 }
@@ -265,23 +379,19 @@ func (e *entry) sender() string {
 	return e.Creator.display()
 }
 
-// webURL opens this entry in the HEY web app.
-func (e *entry) webURL() string {
-	if e.AppURL == "" {
-		return ""
-	}
-	return fmt.Sprintf("%s#__entry_%d", e.AppURL, e.ID)
-}
-
 type searchHit struct {
-	TopicID   int64  `json:"topic_id"`
-	Subject   string `json:"subject"`
-	UpdatedAt string `json:"updated_at"`
-	Messages  []struct {
+	PostingID int64 `json:"posting_id"`
+	Topic     struct {
+		ID        int64  `json:"id"`
+		Name      string `json:"name"`
+		UpdatedAt string `json:"updated_at"`
+		AppURL    string `json:"app_url"`
+	} `json:"topic"`
+	Entries []struct {
 		AltSender string   `json:"alternative_sender_name"`
 		Creator   *contact `json:"creator"`
 		AppURL    string   `json:"app_url"`
-	} `json:"messages"`
+	} `json:"entries"`
 }
 
 // row is one line of the list, with display and filter values precomputed.
@@ -338,29 +448,32 @@ func rowFromPosting(p posting) (row, bool) {
 		return row{}, false
 	}
 	sender, email := senderAndEmail(p.AltSender, p.Creator)
-	// Unread postings come back with seen = null.
 	unread := p.Seen == nil || !*p.Seen
-	return newRow(p.TopicID, p.ID, p.Name, p.Summary, sender, email, parseTime(p.ActiveAt), p.Count, p.AppURL, unread), true
+	appURL := p.AppURL
+	if topicIDIn(appURL) == 0 {
+		appURL = fmt.Sprintf("%s/topics/%d", heyBaseURL, p.TopicID)
+	}
+	return newRow(p.TopicID, p.ID, p.Name, p.Summary, sender, email, parseTime(p.ActiveAt), p.Count, appURL, unread), true
 }
 
 func rowFromHit(h searchHit) row {
-	sender, email, appURL := "", "", fmt.Sprintf("https://app.hey.com/topics/%d", h.TopicID)
-	if len(h.Messages) > 0 {
-		m := h.Messages[0]
-		sender, email = senderAndEmail(m.AltSender, m.Creator)
-		if m.AppURL != "" {
-			appURL = m.AppURL
+	sender, email, appURL := "", "", h.Topic.AppURL
+	if appURL == "" {
+		appURL = fmt.Sprintf("%s/topics/%d", heyBaseURL, h.Topic.ID)
+	}
+	if len(h.Entries) > 0 {
+		e := h.Entries[0]
+		sender, email = senderAndEmail(e.AltSender, e.Creator)
+		if e.AppURL != "" {
+			appURL = e.AppURL
 		}
 	}
-	return newRow(h.TopicID, 0, h.Subject, "", sender, email, parseTime(h.UpdatedAt), len(h.Messages), appURL, false)
+	return newRow(h.Topic.ID, 0, h.Topic.Name, "", sender, email, parseTime(h.Topic.UpdatedAt), len(h.Entries), appURL, false)
 }
 
-// parseTime reads RFC 3339 times, and the zone-less minute times of `hey thread read` as UTC.
 func parseTime(s string) time.Time {
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04"} {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t.Local()
-		}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.Local()
 	}
 	return time.Time{}
 }

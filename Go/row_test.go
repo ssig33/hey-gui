@@ -38,7 +38,7 @@ func TestRowFromPostingSenderAndUnread(t *testing.T) {
 		{"alt sender wins", posting{TopicID: 1, AltSender: "Team", Creator: &contact{Name: "Alice", Email: "a@example.com"}, Seen: &yes}, "Team", false},
 		{"creator name", posting{TopicID: 1, Creator: &contact{Name: "Alice", Email: "a@example.com"}, Seen: &yes}, "Alice", false},
 		{"email when no name", posting{TopicID: 1, Creator: &contact{Email: "a@example.com"}, Seen: &no}, "a@example.com", true},
-		{"seen null is unread", posting{TopicID: 1, Creator: &contact{Name: "Alice"}}, "Alice", true},
+		{"seen missing is unread", posting{TopicID: 1, Creator: &contact{Name: "Alice"}}, "Alice", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,8 +70,9 @@ func TestNewRowDefaults(t *testing.T) {
 }
 
 func TestRowFromHit(t *testing.T) {
-	hit := searchHit{TopicID: 42, Subject: "Hi"}
-	hit.Messages = append(hit.Messages, struct {
+	var hit searchHit
+	hit.Topic.ID, hit.Topic.Name = 42, "Hi"
+	hit.Entries = append(hit.Entries, struct {
 		AltSender string   `json:"alternative_sender_name"`
 		Creator   *contact `json:"creator"`
 		AppURL    string   `json:"app_url"`
@@ -96,7 +97,7 @@ func TestParseTime(t *testing.T) {
 	}{
 		{"2026-11-17T02:14:05Z", time.Date(2026, 11, 17, 2, 14, 5, 0, time.UTC)},
 		{"2026-11-17T11:14:05.123+09:00", time.Date(2026, 11, 17, 2, 14, 5, 123000000, time.UTC)},
-		{"2026-11-17T02:14", time.Date(2026, 11, 17, 2, 14, 0, 0, time.UTC)},
+		{"2026-11-25T04:32:15.000000Z", time.Date(2026, 11, 25, 4, 32, 15, 0, time.UTC)},
 	}
 	for _, tt := range tests {
 		if got := parseTime(tt.in); !got.Equal(tt.want) {
