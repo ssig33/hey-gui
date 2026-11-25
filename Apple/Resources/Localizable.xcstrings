@@ -152,16 +152,6 @@
         }
       }
     },
-    "Next": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "次へ"
-          }
-        }
-      }
-    },
     "Next Thread": {
       "localizations": {
         "ja": {
