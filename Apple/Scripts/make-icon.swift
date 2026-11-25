@@ -3,7 +3,8 @@ import AppKit
 
 let outDir = URL(fileURLWithPath: CommandLine.arguments[1])
 
-func draw(size: Int) -> Data {
+/// `ios` draws a full-bleed, opaque square: iOS masks the corners itself and refuses an icon with an alpha channel.
+func draw(size: Int, ios: Bool = false) -> Data {
     let s = CGFloat(size)
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -12,9 +13,10 @@ func draw(size: Int) -> Data {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 
     // Follow the macOS icon grid: an 824pt rounded square on a 1024pt canvas.
-    let inset = s * 100 / 1024
+    let inset = ios ? 0 : s * 100 / 1024
     let rect = NSRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-    let shape = NSBezierPath(roundedRect: rect, xRadius: rect.width * 0.225, yRadius: rect.width * 0.225)
+    let radius = ios ? 0 : rect.width * 0.225
+    let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
     NSGradient(colors: [NSColor(red: 0.98, green: 0.80, blue: 0.25, alpha: 1),
                         NSColor(red: 0.95, green: 0.55, blue: 0.20, alpha: 1)])!
         .draw(in: shape, angle: -90)
@@ -44,7 +46,12 @@ func draw(size: Int) -> Data {
     }
 
     NSGraphicsContext.restoreGraphicsState()
-    return rep.representation(using: .png, properties: [:])!
+    guard ios else { return rep.representation(using: .png, properties: [:])! }
+    // Redraw without the alpha channel.
+    let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.draw(rep.cgImage!, in: CGRect(x: 0, y: 0, width: size, height: size))
+    return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
 }
 
 var images: [[String: String]] = []
@@ -55,8 +62,9 @@ for base in [16, 32, 128, 256, 512] {
         images.append(["idiom": "mac", "size": "\(base)x\(base)", "scale": "\(scale)x", "filename": name])
     }
 }
-// iOS and iPadOS take one 1024 px icon.
-images.append(["idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": "icon_512x512@2x.png"])
+// iOS and iPadOS take one opaque 1024 px icon.
+try! draw(size: 1024, ios: true).write(to: outDir.appendingPathComponent("icon_ios_1024.png"))
+images.append(["idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": "icon_ios_1024.png"])
 let contents: [String: Any] = ["images": images, "info": ["author": "xcode", "version": 1]]
 try! JSONSerialization.data(withJSONObject: contents, options: [.prettyPrinted, .sortedKeys])
     .write(to: outDir.appendingPathComponent("Contents.json"))
