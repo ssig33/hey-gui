@@ -23,7 +23,8 @@ struct ThreadCommandEvent: Equatable {
 final class InboxModel {
     var auth: AuthState = .checking
     var isLoading = false
-    var isLoadingRest = false
+    /// True from the start of a reload until it finishes. Marking threads as seen is refused meanwhile.
+    var isReloading = false
     var loadError: String?
 
     var rows: [Row] = [] { didSet { refilter() } }
@@ -80,6 +81,8 @@ final class InboxModel {
     func reload() async {
         loadGeneration += 1
         let generation = loadGeneration
+        isReloading = true
+        defer { if generation == loadGeneration { isReloading = false } }
         loadError = nil
         prefetchQueue = []
         var cached: [Posting] = []
@@ -119,7 +122,6 @@ final class InboxModel {
                     setRows(all + cached.filter { !firstIDs.contains($0.topicId ?? 0) })
                     prefetchList()
                     isLoading = false
-                    isLoadingRest = true
                 }
             }
             setRows(all)
@@ -135,7 +137,6 @@ final class InboxModel {
             failed(error)
         }
         isLoading = false
-        isLoadingRest = false
     }
 
     /// Opens HEY's sign-in page in the browser and reloads once it redirects back.
@@ -336,6 +337,7 @@ final class InboxModel {
 
     /// Marks the selected thread as seen and moves to the next one.
     func markSeenAndAdvance() {
+        guard !isReloading else { return }
         guard let row = selectedRow,
               let index = visibleRows.firstIndex(where: { $0.id == row.id }) else { return }
         let nextID = visibleRows.indices.contains(index + 1) ? visibleRows[index + 1].id
@@ -346,7 +348,7 @@ final class InboxModel {
 
     /// Marks a thread as seen.
     func markSeen(_ row: Row) {
-        guard unread.contains(row.id), let postingID = row.postingID ?? postingIDs[row.id], let api else { return }
+        guard !isReloading, unread.contains(row.id), let postingID = row.postingID ?? postingIDs[row.id], let api else { return }
         unread.remove(row.id)
         if unreadOnly { refilter() }
         Task {

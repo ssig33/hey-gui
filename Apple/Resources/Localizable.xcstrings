@@ -102,16 +102,6 @@
         }
       }
     },
-    "Loading the rest…": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "残りを読み込み中"
-          }
-        }
-      }
-    },
     "Logged in": {
       "localizations": {
         "ja": {
@@ -198,6 +188,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "このメールを開く"
+          }
+        }
+      }
+    },
+    "Reload": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再読み込み"
+          }
+        }
+      }
+    },
+    "Reload (r)": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再読み込み (r)"
+          }
+        }
+      }
+    },
+    "Reloading…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再読み込み中…"
           }
         }
       }

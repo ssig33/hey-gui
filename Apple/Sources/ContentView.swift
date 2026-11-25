@@ -42,10 +42,11 @@ struct ContentView: View {
             .fixedSize()
             Toggle("Unread only (u)", isOn: $model.unreadOnly)
                 .toggleStyle(.checkbox)
+            Button("Reload (r)") { Task { await model.reload() } }
             Spacer()
-            if model.isLoadingRest {
+            if model.isReloading {
                 ProgressView().controlSize(.small)
-                Text("Loading the rest…").foregroundStyle(.secondary)
+                Text("Reloading…").foregroundStyle(.secondary)
             }
             Text("Unread \(model.unreadCount)").monospacedDigit()
             Text(countLabel).monospacedDigit()

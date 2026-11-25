@@ -33,7 +33,7 @@ type model struct {
 	authErr      string
 	cancelSignIn context.CancelFunc
 	loading      bool
-	loadingRest  bool
+	reloading    bool
 	loadErr      string
 	generation   int
 
@@ -74,9 +74,11 @@ func newModel(cfg *config, post func(func())) *model {
 		versions: map[int64]string{}}
 }
 
+// reload fetches the Imbox again. Until it finishes, marking threads as seen is refused.
 func (m *model) reload() {
 	m.generation++
 	gen := m.generation
+	m.reloading = true
 	if len(m.rows) == 0 {
 		m.auth = authChecking
 	}
@@ -108,6 +110,7 @@ func (m *model) reload() {
 			if creds == nil {
 				m.client = nil
 				m.auth = authLoggedOut
+				m.reloading = false
 				return
 			}
 			if m.client == nil {
@@ -184,7 +187,7 @@ func (m *model) loadImbox(client *heyClient, gen int, cached []posting) {
 					return
 				}
 				m.loading = false
-				m.loadingRest = false
+				m.reloading = false
 				m.failed(err)
 			})
 			return
@@ -205,7 +208,7 @@ func (m *model) loadImbox(client *heyClient, gen int, cached []posting) {
 			return
 		}
 		m.loading = false
-		m.loadingRest = false
+		m.reloading = false
 		m.setRows(all)
 		m.prefetchList()
 		keep := map[int64]bool{}
@@ -237,7 +240,6 @@ func (m *model) showFirst(gen int, first, cached []posting) {
 		}
 		m.setRows(merged)
 		m.prefetchList()
-		m.loadingRest = true
 	})
 }
 
@@ -546,6 +548,9 @@ func (m *model) toggleUnreadOnly() {
 
 // markSeenAndAdvance marks the selected thread as seen and moves to the next one.
 func (m *model) markSeenAndAdvance() {
+	if m.reloading {
+		return
+	}
 	i := m.indexOf(m.selected)
 	if i < 0 {
 		return

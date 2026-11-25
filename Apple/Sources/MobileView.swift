@@ -38,7 +38,7 @@ struct MobileView: View {
             List(model.visibleRows, selection: $model.selection) { row in
                 PostingRow(row: row, unread: model.isUnread(row))
                     .swipeActions(edge: .leading) {
-                        if model.isUnread(row) {
+                        if model.isUnread(row) && !model.isReloading {
                             Button("Mark as Seen", systemImage: "envelope.open") { model.markSeen(row) }
                                 .tint(.blue)
                         }
@@ -69,6 +69,9 @@ struct MobileView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button("Reload", systemImage: "arrow.clockwise") { Task { await model.reload() } }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Sort", selection: $model.newestFirst) {
                             Text("Newest first").tag(true)
@@ -86,7 +89,7 @@ struct MobileView: View {
                     if let row = model.selectedRow {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Mark as Seen", systemImage: "envelope.open") { model.markSeenAndAdvance() }
-                                .disabled(!model.isUnread(row))
+                                .disabled(!model.isUnread(row) || model.isReloading)
                         }
                     }
                 }
@@ -95,8 +98,8 @@ struct MobileView: View {
 
     private var subtitle: Text {
         let unread = Text("Unread \(model.unreadCount)")
-        if model.isLoadingRest {
-            return unread + Text(verbatim: " · ") + Text("Loading the rest…")
+        if model.isReloading {
+            return unread + Text(verbatim: " · ") + Text("Reloading…")
         }
         return unread
     }

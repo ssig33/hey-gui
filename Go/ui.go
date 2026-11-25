@@ -36,6 +36,7 @@ type ui struct {
 
 	search    widget.Editor
 	signInBtn widget.Clickable
+	reloadBtn widget.Clickable
 	cancelBtn widget.Clickable
 	sortBtn   widget.Clickable
 	unreadBox widget.Bool
@@ -107,6 +108,9 @@ func (u *ui) handleWidgets(gtx layout.Context) {
 		u.m.toggleUnreadOnly()
 	}
 	u.unreadBox.Value = u.cfg.UnreadOnly
+	if u.reloadBtn.Clicked(gtx) {
+		u.m.reload()
+	}
 	if u.signInBtn.Clicked(gtx) {
 		u.m.signIn()
 	}
@@ -283,10 +287,19 @@ func (u *ui) topBar(gtx layout.Context) layout.Dimensions {
 			c.IconColor = colorAccent
 			return c.Layout(gtx)
 		}),
+		layout.Rigid(spacer.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			b := material.Button(u.th, &u.reloadBtn, T("Reload (r)"))
+			b.TextSize = 12
+			b.Inset = layout.Inset{Top: 3, Bottom: 3, Left: 8, Right: 8}
+			b.Background = color.NRGBA{R: 0xee, G: 0xee, B: 0xee, A: 0xff}
+			b.Color = u.th.Fg
+			return b.Layout(gtx)
+		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: gtx.Constraints.Min} }),
 	)
-	if m.loadingRest {
-		children = append(children, layout.Rigid(u.secondary(T("Loading the rest…"))), layout.Rigid(spacer.Layout))
+	if m.reloading {
+		children = append(children, layout.Rigid(u.secondary(T("Reloading…"))), layout.Rigid(spacer.Layout))
 	}
 	children = append(children,
 		layout.Rigid(u.label(T("Unread %d", len(m.unread)))),
