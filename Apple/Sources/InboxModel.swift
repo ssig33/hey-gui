@@ -190,7 +190,12 @@ final class InboxModel {
         versions = Dictionary(list.map { ($0.id, $0.version) }, uniquingKeysWith: { a, _ in a })
         rows = list
         if selection == nil || !visibleRows.contains(where: { $0.id == selection }) {
+            #if os(macOS)
             selection = visibleRows.first?.id
+            #else
+            // On iPhone, selecting a row opens its thread, so a new list selects nothing.
+            if selection != nil { selection = nil }
+            #endif
         }
     }
 
