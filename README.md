@@ -52,6 +52,18 @@ make install   # copies it to /Applications (override with APP_DIR)
 For iPhone and iPad, run `make generate`, open `HeyGUI.xcodeproj` in Xcode, and run the
 HeyGUI scheme on the device.
 
+To upload to TestFlight (internal testing only):
+
+```sh
+cd Apple
+make testflight         # archives for iOS and macOS and uploads both
+make testflight-iOS     # iOS only
+make testflight-macOS   # macOS only
+```
+
+The build number is the time `make` started (`YYYYMMDD.HHMM`). Signing and upload use the
+Apple ID signed in to Xcode. The macOS app runs in App Sandbox, as App Store Connect requires.
+
 ## Cache and settings
 
 The Imbox and threads are cached so they show instantly on the next launch.
@@ -59,5 +71,5 @@ The Imbox and threads are cached so they show instantly on the next launch.
 - Go/: the cache is in `os.UserCacheDir()/hey-gui` (`~/Library/Caches/hey-gui` on macOS,
   `~/.cache/hey-gui` on Linux). Settings are in `os.UserConfigDir()/hey-gui/config.json`, and
   the OAuth tokens and install ID in `credentials.json` and `install_id` next to it.
-- Apple/: the cache is in `~/Library/Caches/com.ssig33.HeyGUI`. The OAuth tokens and install ID
-  are in `~/Library/Application Support/com.ssig33.HeyGUI`.
+- Apple/: the cache and the OAuth tokens and install ID are in the app's container. On macOS,
+  that is `~/Library/Containers/com.ssig33.HeyGUI`.

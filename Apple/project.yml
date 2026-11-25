@@ -38,5 +38,10 @@ targets:
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
       INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
       INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
-      # The app listens on a loopback port for the OAuth redirect, so App Sandbox is off.
-      ENABLE_APP_SANDBOX: false
+      # Mac apps uploaded to App Store Connect need App Sandbox. The app calls the HEY API and
+      # listens on a loopback port for the OAuth redirect.
+      ENABLE_APP_SANDBOX: YES
+      ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+      ENABLE_INCOMING_NETWORK_CONNECTIONS: YES
+      # Keeps TestFlight uploads from asking about encryption each time.
+      INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
