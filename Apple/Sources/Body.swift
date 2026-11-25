@@ -176,7 +176,13 @@ enum HTMLBody {
     }
 
     private static let entity = try! NSRegularExpression(pattern: "&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);")
-    private static let named = ["quot": "\"", "amp": "&", "lt": "<", "gt": ">", "apos": "'", "nbsp": "\u{a0}"]
+    private static let named = [
+        "quot": "\"", "amp": "&", "lt": "<", "gt": ">", "apos": "'", "nbsp": "\u{a0}", "copy": "©", "reg": "®",
+        "trade": "™", "hellip": "…", "mdash": "—", "ndash": "–", "lsquo": "‘", "rsquo": "’", "ldquo": "“",
+        "rdquo": "”", "laquo": "«", "raquo": "»", "middot": "·", "bull": "•", "yen": "¥", "euro": "€", "pound": "£",
+        "times": "×", "divide": "÷", "deg": "°", "zwnj": "\u{200c}", "zwj": "\u{200d}", "shy": "\u{ad}",
+        "ensp": "\u{2002}", "emsp": "\u{2003}", "thinsp": "\u{2009}",
+    ]
 
     static func decodeEntities(_ s: String) -> String {
         replace(entity, in: s) { groups in
@@ -194,10 +200,8 @@ enum HTMLBody {
 
     /// Converts an HTML body into blocks.
     static func blocks(_ html: String) -> [Block] {
-        guard let doc = try? XMLDocument(xmlString: "<html><body>\(html)</body></html>", options: [.documentTidyHTML]),
-              let body = try? doc.nodes(forXPath: "//*[local-name()='body']").first else { return [] }
         var b = DocBuilder()
-        for child in body.children ?? [] { walk(child, &b, pre: false) }
+        for child in HTMLParser.parse(html).children { walk(child, &b, pre: false) }
         return b.finish()
     }
 
@@ -205,9 +209,9 @@ enum HTMLBody {
         regex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
     }
 
-    private static func walk(_ node: XMLNode, _ b: inout DocBuilder, pre: Bool) {
+    private static func walk(_ node: HTMLNode, _ b: inout DocBuilder, pre: Bool) {
         if node.kind == .text {
-            var t = node.stringValue ?? ""
+            var t = node.text
             if !pre {
                 t = spaceRun.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: " ")
                 if b.lastCharacter == " " || b.lastCharacter == "\n" { t = String(t.drop(while: { $0 == " " })) }
@@ -215,18 +219,15 @@ enum HTMLBody {
             b.text(t)
             return
         }
-        guard let element = node as? XMLElement else {
-            for child in node.children ?? [] { walk(child, &b, pre: pre) }
-            return
-        }
-        let name = (element.localName ?? element.name ?? "").lowercased()
-        let style = element.attribute(forName: "style")?.stringValue?.lowercased() ?? ""
+        let element = node
+        let name = element.name
+        let style = element.attributes["style"]?.lowercased() ?? ""
         if matches(hidden, style) { return }
         let saved = b.style
         defer { b.style = saved }
         if matches(boldStyle, style) { b.style.bold = true }
         func children(pre: Bool = pre) {
-            for child in element.children ?? [] { walk(child, &b, pre: pre) }
+            for child in element.children { walk(child, &b, pre: pre) }
         }
 
         switch name {
@@ -237,11 +238,11 @@ enum HTMLBody {
         case "hr":
             b.rule()
         case "img":
-            if let alt = element.attribute(forName: "alt")?.stringValue?.trimmingCharacters(in: .whitespaces), !alt.isEmpty {
+            if let alt = element.attributes["alt"]?.trimmingCharacters(in: .whitespaces), !alt.isEmpty {
                 b.text(alt)
             }
         case "a":
-            if let href = element.attribute(forName: "href")?.stringValue, !href.hasPrefix("mailto:") {
+            if let href = element.attributes["href"], !href.hasPrefix("mailto:") {
                 b.style.link = URL(string: href)
             }
             children()
@@ -275,8 +276,8 @@ enum HTMLBody {
             b.flush()
             b.indent += 1
             var ordinal = 1
-            for child in element.children ?? [] {
-                if (child as? XMLElement)?.localName?.lowercased() == "li" {
+            for child in element.children {
+                if child.kind == .element && child.name == "li" {
                     b.flush()
                     b.marker = name == "ol" ? "\(ordinal)." : "•"
                     ordinal += 1

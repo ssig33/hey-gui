@@ -40,7 +40,7 @@ private struct BlockView: View {
             // One bar per quote level.
             ForEach(0..<block.quote, id: \.self) { _ in
                 Rectangle()
-                    .fill(Color(nsColor: .separatorColor))
+                    .fill(Color.separatorLine)
                     .frame(width: 2)
                     .padding(.leading, 2)
                     .padding(.trailing, 8)
@@ -70,7 +70,7 @@ private struct BlockView: View {
             text(size: 12, mono: true)
                 .padding(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(nsColor: .quaternarySystemFill))
+                .background(Color.codeBackground)
         case .heading:
             text(size: [1: 18, 2: 16, 3: 15][block.level] ?? 14, mono: false)
         case .paragraph:

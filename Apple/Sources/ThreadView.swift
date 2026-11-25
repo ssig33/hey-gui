@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import WebKit
+#endif
 
 struct ThreadView: View {
     @Environment(InboxModel.self) private var model
@@ -99,6 +102,9 @@ struct ThreadView: View {
 
 struct EntryView: View {
     let entry: Entry
+    #if os(iOS)
+    @State private var showsHTML = false
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -125,7 +131,11 @@ struct EntryView: View {
                     }
                     if let html = entry.html {
                         Button {
+                            #if os(macOS)
                             Self.openHTML(html, entryID: entry.id)
+                            #else
+                            showsHTML = true
+                            #endif
                         } label: {
                             Label("Open HTML", systemImage: "doc.richtext")
                                 .font(.system(size: 11))
@@ -140,8 +150,22 @@ struct EntryView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 14)
         }
+        #if os(iOS)
+        .sheet(isPresented: $showsHTML) {
+            NavigationStack {
+                HTMLView(html: entry.html ?? "")
+                    .ignoresSafeArea(edges: .bottom)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showsHTML = false }
+                        }
+                    }
+            }
+        }
+        #endif
     }
 
+    #if os(macOS)
     /// Writes the HTML to a temporary file and opens it in the default browser.
     static func openHTML(_ html: String, entryID: Int) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hey-gui", isDirectory: true)
@@ -149,9 +173,10 @@ struct EntryView: View {
         let url = dir.appendingPathComponent("entry-\(entryID).html")
         let page = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body>\(html)</body></html>"
         if (try? page.write(to: url, atomically: true, encoding: .utf8)) != nil {
-            NSWorkspace.shared.open(url)
+            openExternal(url)
         }
     }
+    #endif
 
     private func header(_ label: String, _ value: String, bold: Bool = false) -> some View {
         GridRow {
@@ -169,7 +194,7 @@ struct OpenInBrowserButton: View {
 
     var body: some View {
         Button {
-            NSWorkspace.shared.open(url)
+            openExternal(url)
         } label: {
             Label(label, systemImage: "safari")
                 .font(.system(size: 11))
@@ -178,3 +203,32 @@ struct OpenInBrowserButton: View {
         .help(url.absoluteString)
     }
 }
+
+#if os(iOS)
+/// Shows an email's HTML as the sender laid it out. Links open in the browser.
+struct HTMLView: UIViewRepresentable {
+    let html: String
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let view = WKWebView()
+        view.navigationDelegate = context.coordinator
+        let page = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body>\(html)</body></html>"
+        view.loadHTMLString(page, baseURL: nil)
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            if action.navigationType == .linkActivated, let url = action.request.url {
+                await openExternal(url)
+                return .cancel
+            }
+            return .allow
+        }
+    }
+}
+#endif

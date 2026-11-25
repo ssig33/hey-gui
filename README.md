@@ -7,12 +7,13 @@ seen. There are two implementations of the same features.
 | Directory | Implementation | OS |
 | --- | --- | --- |
 | `Go/` | Go + [Gio](https://gioui.org) | macOS, Linux |
-| `Apple/` | SwiftUI | macOS 27 or later |
+| `Apple/` | SwiftUI | macOS, iOS and iPadOS 27 or later |
 
 ## Sign-in
 
-Press "Sign In with HEY". The app opens HEY's sign-in page in the browser and receives the
-redirect on a loopback port (`http://127.0.0.1:PORT/callback`). It uses the hey CLI's public
+Press "Sign In with HEY". The app opens HEY's sign-in page in the browser (on iPhone and iPad,
+an in-app browser sheet) and receives the redirect on a loopback port
+(`http://127.0.0.1:PORT/callback`). It uses the hey CLI's public
 OAuth client ID with PKCE.
 
 ## Build and install
@@ -47,6 +48,9 @@ cd Apple
 make build     # generates the project with xcodegen and builds Release
 make install   # copies it to /Applications (override with APP_DIR)
 ```
+
+For iPhone and iPad, run `make generate`, open `HeyGUI.xcodeproj` in Xcode, and run the
+HeyGUI scheme on the device.
 
 ## Cache and settings
 

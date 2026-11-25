@@ -1,6 +1,7 @@
-import AppKit
+import AuthenticationServices
 import CryptoKit
 import Network
+import SwiftUI
 
 /// OAuth tokens, saved in Application Support.
 struct Credentials: Codable, Sendable {
@@ -135,7 +136,14 @@ enum HeyAuth {
             URLQueryItem(name: "install_id", value: installID),
         ]
         let authURL = components.url!
-        await MainActor.run { _ = NSWorkspace.shared.open(authURL) }
+        #if os(iOS)
+        // The app has to stay in front for the loopback listener to answer, so sign-in runs in
+        // an in-app browser sheet rather than Safari.
+        let sheet = await WebSignIn(url: authURL) { server.stop() }
+        defer { Task { @MainActor in sheet.close() } }
+        #else
+        await openExternal(authURL)
+        #endif
 
         let code = try await server.waitForCallback { query in
             if let error = query["error"] {
@@ -154,6 +162,38 @@ enum HeyAuth {
         ])
     }
 }
+
+#if os(iOS)
+/// Shows HEY's sign-in page in an in-app browser sheet. The redirect to the loopback listener
+/// loads inside the sheet; the sheet is closed once the listener has the code.
+@MainActor
+private final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var session: ASWebAuthenticationSession?
+
+    /// `onCancel` runs when the person closes the sheet.
+    init(url: URL, onCancel: @escaping @Sendable () -> Void) {
+        super.init()
+        let session = ASWebAuthenticationSession(url: url, callback: .customScheme("heygui")) { _, error in
+            if error != nil { onCancel() }
+        }
+        session.presentationContextProvider = self
+        self.session = session
+        session.start()
+    }
+
+    func close() {
+        session?.cancel()
+        session = nil
+    }
+
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor()
+        }
+    }
+}
+#endif
 
 /// Listens on a free loopback port for the OAuth redirect.
 private final class LoopbackServer: @unchecked Sendable {

@@ -1,5 +1,5 @@
-import AppKit
 import Observation
+import SwiftUI
 
 enum AuthState: Equatable {
     case checking
@@ -340,20 +340,24 @@ final class InboxModel {
               let index = visibleRows.firstIndex(where: { $0.id == row.id }) else { return }
         let nextID = visibleRows.indices.contains(index + 1) ? visibleRows[index + 1].id
             : (index > 0 ? visibleRows[index - 1].id : nil)
-        if unread.contains(row.id), let postingID = row.postingID ?? postingIDs[row.id], let api {
-            unread.remove(row.id)
-            if unreadOnly { refilter() }
-            Task {
-                do {
-                    try await api.markSeen(postingIDs: [postingID])
-                } catch {
-                    unread.insert(row.id)
-                    if unreadOnly { refilter() }
-                    loadError = String(localized: "Couldn't mark as seen: \(error.localizedDescription)")
-                }
+        markSeen(row)
+        selection = nextID
+    }
+
+    /// Marks a thread as seen.
+    func markSeen(_ row: Row) {
+        guard unread.contains(row.id), let postingID = row.postingID ?? postingIDs[row.id], let api else { return }
+        unread.remove(row.id)
+        if unreadOnly { refilter() }
+        Task {
+            do {
+                try await api.markSeen(postingIDs: [postingID])
+            } catch {
+                unread.insert(row.id)
+                if unreadOnly { refilter() }
+                loadError = String(localized: "Couldn't mark as seen: \(error.localizedDescription)")
             }
         }
-        selection = nextID
     }
 
     func selectFirst() { selection = visibleRows.first?.id }
@@ -366,7 +370,7 @@ final class InboxModel {
 
     func openInBrowser() {
         if let url = selectedRow?.appURL {
-            NSWorkspace.shared.open(url)
+            openExternal(url)
         }
     }
 }

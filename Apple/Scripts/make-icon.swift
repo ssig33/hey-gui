@@ -55,6 +55,8 @@ for base in [16, 32, 128, 256, 512] {
         images.append(["idiom": "mac", "size": "\(base)x\(base)", "scale": "\(scale)x", "filename": name])
     }
 }
+// iOS and iPadOS take one 1024 px icon.
+images.append(["idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": "icon_512x512@2x.png"])
 let contents: [String: Any] = ["images": images, "info": ["author": "xcode", "version": 1]]
 try! JSONSerialization.data(withJSONObject: contents, options: [.prettyPrinted, .sortedKeys])
     .write(to: outDir.appendingPathComponent("Contents.json"))

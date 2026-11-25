@@ -1,5 +1,6 @@
 import SwiftUI
 
+#if os(macOS)
 struct ContentView: View {
     @Environment(InboxModel.self) private var model
     @FocusState private var searchFocused: Bool
@@ -210,6 +211,8 @@ struct PostingList: View {
     }
 }
 
+#endif
+
 struct PostingRow: View {
     let row: Row
     let unread: Bool
@@ -240,11 +243,18 @@ struct PostingRow: View {
                     .truncationMode(.tail)
             }
         }
-        .font(.system(size: 12))
+        .font(.system(size: Self.fontSize))
         .padding(.vertical, 1)
     }
+
+    #if os(macOS)
+    private static let fontSize: CGFloat = 12
+    #else
+    private static let fontSize: CGFloat = 15
+    #endif
 }
 
+#if os(macOS)
 /// Two panes: the list and the thread. The dragged list width is saved and restored on the next launch.
 struct SplitLayout<Leading: View, Trailing: View>: View {
     @ViewBuilder var leading: Leading
@@ -263,7 +273,7 @@ struct SplitLayout<Leading: View, Trailing: View>: View {
                 leading
                     .frame(width: width)
                 Rectangle()
-                    .fill(Color(nsColor: .separatorColor))
+                    .fill(Color.separatorLine)
                     .frame(width: 1)
                     .padding(.horizontal, 2)
                     .contentShape(Rectangle())
@@ -285,3 +295,4 @@ struct SplitLayout<Leading: View, Trailing: View>: View {
         }
     }
 }
+#endif

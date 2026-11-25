@@ -1,15 +1,20 @@
 import SwiftUI
 
+#if os(macOS)
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
+#endif
 
 @main
 struct HeyGUIApp: App {
+    #if os(macOS)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    #endif
     @State private var model = InboxModel()
 
     var body: some Scene {
+        #if os(macOS)
         Window("HEY Imbox", id: "main") {
             ContentView()
                 .environment(model)
@@ -17,9 +22,16 @@ struct HeyGUIApp: App {
                 .background(WindowFrameAutosave(name: "MainWindow"))
         }
         .defaultSize(width: 1200, height: 800)
+        #else
+        WindowGroup {
+            MobileView()
+                .environment(model)
+        }
+        #endif
     }
 }
 
+#if os(macOS)
 /// Saves the window position and size to UserDefaults and restores them on the next launch.
 struct WindowFrameAutosave: NSViewRepresentable {
     let name: String
@@ -36,3 +48,4 @@ struct WindowFrameAutosave: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
+#endif
