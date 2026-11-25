@@ -132,12 +132,42 @@
         }
       }
     },
+    "Mark as Seen & Next": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "既読にして次へ"
+          }
+        }
+      }
+    },
     "Newest first": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "新しい順"
+          }
+        }
+      }
+    },
+    "Next": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次へ"
+          }
+        }
+      }
+    },
+    "Next Thread": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次のスレッド"
           }
         }
       }
@@ -178,6 +208,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ブラウザで開く"
+          }
+        }
+      }
+    },
+    "Previous Thread": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前のスレッド"
           }
         }
       }

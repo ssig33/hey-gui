@@ -85,15 +85,52 @@ struct MobileView: View {
             }
         } detail: {
             ThreadView()
-                .toolbar {
+                .safeAreaInset(edge: .bottom) {
                     if let row = model.selectedRow {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Mark as Seen", systemImage: "envelope.open") { model.markSeenAndAdvance() }
-                                .disabled(!model.isUnread(row) || model.isReloading)
-                        }
+                        threadControls(row)
                     }
                 }
         }
+    }
+
+    /// Glass buttons floating over the thread: the previous thread, mark as seen and go on
+    /// (or just go on when it is already seen), and the next thread.
+    private func threadControls(_ row: Row) -> some View {
+        let unread = model.isUnread(row)
+        return GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                Button { model.move(-1) } label: {
+                    Image(systemName: "chevron.up").frame(width: 28, height: 28)
+                }
+                .buttonStyle(.glass)
+                .disabled(!canMove(-1))
+                .accessibilityLabel(Text("Previous Thread"))
+
+                Button {
+                    if unread { model.markSeenAndAdvance() } else { model.move(1) }
+                } label: {
+                    Label(unread ? "Mark as Seen & Next" : "Next", systemImage: unread ? "envelope.open" : "arrow.down")
+                        .padding(.horizontal, 8)
+                        .frame(height: 28)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(unread ? model.isReloading : !canMove(1))
+
+                Button { model.move(1) } label: {
+                    Image(systemName: "chevron.down").frame(width: 28, height: 28)
+                }
+                .buttonStyle(.glass)
+                .disabled(!canMove(1))
+                .accessibilityLabel(Text("Next Thread"))
+            }
+            .controlSize(.large)
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func canMove(_ delta: Int) -> Bool {
+        guard let index = model.visibleRows.firstIndex(where: { $0.id == model.selection }) else { return false }
+        return model.visibleRows.indices.contains(index + delta)
     }
 
     private var subtitle: Text {
