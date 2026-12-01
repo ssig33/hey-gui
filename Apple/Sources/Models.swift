@@ -174,12 +174,12 @@ struct Row: Identifiable, Hashable {
         self.init(
             id: topicID,
             postingID: p.id,
-            subject: p.name ?? String(localized: "(No subject)"),
+            subject: p.name.nonEmpty ?? String(localized: "(No subject)"),
             summary: p.summary ?? "",
-            sender: p.alternativeSenderName ?? p.creator?.name ?? p.creator?.emailAddress ?? "?",
+            sender: p.alternativeSenderName.nonEmpty ?? p.creator?.name.nonEmpty ?? p.creator?.emailAddress.nonEmpty ?? "?",
             email: p.creator?.emailAddress ?? "",
             date: HeyDate.parse(p.activeAt),
-            count: p.visibleEntryCount ?? 1,
+            count: max(p.visibleEntryCount ?? 1, 1),
             appURL: URL(string: Posting.topicID(in: p.appUrl) != nil ? p.appUrl! : "https://app.hey.com/topics/\(topicID)"),
             unread: p.seen != true
         )
@@ -190,15 +190,23 @@ struct Row: Identifiable, Hashable {
         self.init(
             id: hit.topic.id,
             postingID: nil,
-            subject: hit.topic.name ?? String(localized: "(No subject)"),
+            subject: hit.topic.name.nonEmpty ?? String(localized: "(No subject)"),
             summary: "",
-            sender: first?.alternativeSenderName ?? first?.creator?.name ?? first?.creator?.emailAddress ?? "?",
+            sender: first?.alternativeSenderName.nonEmpty ?? first?.creator?.name.nonEmpty ?? first?.creator?.emailAddress.nonEmpty ?? "?",
             email: first?.creator?.emailAddress ?? "",
             date: HeyDate.parse(hit.topic.updatedAt),
-            count: hit.entries?.count ?? 1,
+            count: max(hit.entries?.count ?? 1, 1),
             appURL: URL(string: first?.appUrl ?? hit.topic.appUrl ?? "https://app.hey.com/topics/\(hit.topic.id)"),
             unread: false
         )
+    }
+}
+
+private extension Optional where Wrapped == String {
+    /// The string, or nil when it is nil or empty, so `??` also skips empty values.
+    var nonEmpty: String? {
+        guard let s = self, !s.isEmpty else { return nil }
+        return s
     }
 }
 
