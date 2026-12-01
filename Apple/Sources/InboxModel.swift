@@ -106,9 +106,13 @@ final class InboxModel {
                 auth = .loggedOut
                 return
             }
-            api = HeyAPI(credentials: credentials)
+            await TokenStore.shared.set(credentials)
+            api = HeyAPI()
         }
         guard let api else { return }
+        #if os(iOS)
+        WatchLink.shared.sendToken()
+        #endif
         auth = .loggedIn
 
         // The Imbox comes a page at a time: show the list once 100 postings have arrived and load the rest afterwards.
@@ -155,7 +159,8 @@ final class InboxModel {
             do {
                 let credentials = try await HeyAuth.signIn()
                 HeyAuth.saveCredentials(credentials)
-                api = HeyAPI(credentials: credentials)
+                await TokenStore.shared.set(credentials)
+                api = HeyAPI()
                 signInTask = nil
                 await reload()
             } catch is CancellationError {

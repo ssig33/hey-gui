@@ -4,6 +4,13 @@ import SwiftUI
 struct BodyView: View {
     let rendered: RenderedBody
 
+    /// Text sizes are multiplied by this; larger on the watch's small screen.
+    #if os(watchOS)
+    static let scale: CGFloat = 1.2
+    #else
+    static let scale: CGFloat = 1
+    #endif
+
     var body: some View {
         content
     }
@@ -13,9 +20,9 @@ struct BodyView: View {
         switch rendered {
         case let .plain(text):
             Text(verbatim: text)
-                .font(.system(size: 13))
+                .font(.system(size: 13 * BodyView.scale))
                 .lineSpacing(2)
-                .textSelection(.enabled)
+                .selectableText()
         case let .blocks(blocks):
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
@@ -23,7 +30,7 @@ struct BodyView: View {
                         .padding(.top, i == 0 ? 0 : gap(blocks[i - 1], block))
                 }
             }
-            .textSelection(.enabled)
+            .selectableText()
         }
     }
 
@@ -48,7 +55,7 @@ private struct BlockView: View {
             if block.indent > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(verbatim: block.marker)
-                        .font(.system(size: 13))
+                        .font(.system(size: 13 * BodyView.scale))
                         .foregroundStyle(.secondary)
                         .frame(width: 18, alignment: .leading)
                     content
@@ -67,14 +74,14 @@ private struct BlockView: View {
         case .rule:
             Divider().padding(.vertical, 4)
         case .code:
-            text(size: 12, mono: true)
+            text(size: 12 * BodyView.scale, mono: true)
                 .padding(6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.codeBackground)
         case .heading:
-            text(size: [1: 18, 2: 16, 3: 15][block.level] ?? 14, mono: false)
+            text(size: ([1: 18, 2: 16, 3: 15][block.level] ?? 14) * BodyView.scale, mono: false)
         case .paragraph:
-            text(size: 13, mono: false)
+            text(size: 13 * BodyView.scale, mono: false)
         }
     }
 

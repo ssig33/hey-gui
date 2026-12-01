@@ -3,7 +3,7 @@ import Foundation
 // A message body is rendered as a list of blocks, each holding styled spans.
 // HTML bodies are converted into this form.
 
-struct Span: Hashable, Sendable {
+struct Span: Codable, Hashable, Sendable {
     var text: String
     var bold = false
     var italic = false
@@ -16,8 +16,8 @@ struct Span: Hashable, Sendable {
     }
 }
 
-struct Block: Hashable, Sendable {
-    enum Kind: Hashable, Sendable { case paragraph, heading, code, rule }
+struct Block: Codable, Hashable, Sendable {
+    enum Kind: Codable, Hashable, Sendable { case paragraph, heading, code, rule }
     var kind: Kind
     var level = 0 // heading level
     var quote = 0 // blockquote depth
@@ -26,7 +26,7 @@ struct Block: Hashable, Sendable {
     var spans: [Span] = []
 }
 
-enum RenderedBody: Hashable, Sendable {
+enum RenderedBody: Codable, Hashable, Sendable {
     case plain(String)
     case blocks([Block])
 

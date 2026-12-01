@@ -17,21 +17,23 @@ enum HeyError: LocalizedError {
     }
 }
 
-/// Calls the HEY API with an OAuth access token, refreshing it before it expires.
-actor HeyAPI {
+/// The OAuth tokens of the app, shared by the API client and the Apple Watch link so that
+/// only one of them refreshes at a time.
+actor TokenStore {
+    static let shared = TokenStore()
+
     private var credentials: Credentials?
     private var refreshing: Task<Credentials, Error>?
 
-    /// Every paged listing stops after this many pages, as the hey CLI does for --all.
-    static let maxPages = 101
-
-    init(credentials: Credentials) {
+    func set(_ credentials: Credentials) {
         self.credentials = credentials
     }
 
-    private func accessToken() async throws -> String {
+    /// An access token valid for at least five more minutes, refreshed if needed, and when it expires.
+    func token() async throws -> (accessToken: String, expiresAt: Date) {
+        if credentials == nil { credentials = HeyAuth.loadCredentials() }
         guard let current = credentials else { throw HeyError.notLoggedIn }
-        if current.expiresAt.timeIntervalSinceNow > 5 * 60 { return current.accessToken }
+        if current.expiresAt.timeIntervalSinceNow > 5 * 60 { return (current.accessToken, current.expiresAt) }
         let task = refreshing ?? Task {
             var fresh = try await HeyAuth.requestToken(["grant_type": "refresh_token", "refresh_token": current.refreshToken])
             if fresh.refreshToken.isEmpty { fresh.refreshToken = current.refreshToken }
@@ -43,12 +45,22 @@ actor HeyAPI {
             let fresh = try await task.value
             credentials = fresh
             HeyAuth.saveCredentials(fresh)
-            return fresh.accessToken
+            return (fresh.accessToken, fresh.expiresAt)
         } catch HeyError.notLoggedIn {
             credentials = nil
             HeyAuth.deleteCredentials()
             throw HeyError.notLoggedIn
         }
+    }
+}
+
+/// Calls the HEY API with the access token of `TokenStore`.
+actor HeyAPI {
+    /// Every paged listing stops after this many pages, as the hey CLI does for --all.
+    static let maxPages = 101
+
+    private func accessToken() async throws -> String {
+        try await TokenStore.shared.token().accessToken
     }
 
     /// Sends a request, retrying 429 and 503 with exponential backoff up to `attempts` times.

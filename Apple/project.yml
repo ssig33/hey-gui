@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     macOS: "27.0"
     iOS: "27.0"
+    watchOS: "27.0"
 
 schemes:
   HeyGUI:
@@ -23,6 +24,9 @@ targets:
     sources:
       - Sources
       - Resources
+    dependencies:
+      - target: HeyGUIWatch
+        destinationFilters: [iOS]
     settings:
       DEVELOPMENT_TEAM: QXF7ZWFA28
       GENERATE_INFOPLIST_FILE: true
@@ -44,4 +48,31 @@ targets:
       ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
       ENABLE_INCOMING_NETWORK_CONNECTIONS: YES
       # Keeps TestFlight uploads from asking about encryption each time.
+      INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+
+  HeyGUIWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - Watch
+      - Resources
+      - Sources/Models.swift
+      - Sources/Body.swift
+      - Sources/BodyView.swift
+      - Sources/HTMLParser.swift
+      - Sources/Platform.swift
+    settings:
+      DEVELOPMENT_TEAM: QXF7ZWFA28
+      GENERATE_INFOPLIST_FILE: true
+      CURRENT_PROJECT_VERSION: 1
+      MARKETING_VERSION: "0.0.1"
+      PRODUCT_NAME: HeyGUIWatch
+      PRODUCT_BUNDLE_IDENTIFIER: com.ssig33.HeyGUI.watchkitapp
+      SWIFT_VERSION: "5.0"
+      SWIFT_EMIT_LOC_STRINGS: YES
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      SKIP_INSTALL: YES
+      INFOPLIST_KEY_CFBundleDisplayName: HEY Imbox
+      INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.ssig33.HeyGUI
+      INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
       INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO

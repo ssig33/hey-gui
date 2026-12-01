@@ -13,6 +13,12 @@ struct HeyGUIApp: App {
     #endif
     @State private var model = InboxModel()
 
+    #if os(iOS)
+    init() {
+        WatchLink.shared.activate()
+    }
+    #endif
+
     var body: some Scene {
         #if os(macOS)
         Window("HEY Imbox", id: "main") {

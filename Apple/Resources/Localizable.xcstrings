@@ -32,6 +32,16 @@
         }
       }
     },
+    "Can't reach your iPhone.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone に接続できません。"
+          }
+        }
+      }
+    },
     "Cancel": {
       "localizations": {
         "ja": {
@@ -158,6 +168,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "次のスレッド"
+          }
+        }
+      }
+    },
+    "No unread threads": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未読のスレッドはありません"
           }
         }
       }
@@ -292,6 +312,16 @@
         }
       }
     },
+    "Sign in with HEY in the iPhone app.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone アプリで HEY にサインインしてください。"
+          }
+        }
+      }
+    },
     "Sign-in failed: %@": {
       "localizations": {
         "ja": {
@@ -318,6 +348,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "並び"
+          }
+        }
+      }
+    },
+    "Unread": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未読"
           }
         }
       }
