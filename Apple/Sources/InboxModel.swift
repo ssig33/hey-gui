@@ -281,15 +281,28 @@ final class InboxModel {
     /// Prefetches the threads around the selected one ahead of the rest of the queue.
     func prefetchNeighbors(of topicID: Int) {
         guard let index = visibleRows.firstIndex(where: { $0.id == topicID }) else { return }
+        let since = prefetchSince()
         let around = [1, 2, 3, 4, 5, -1, -2].map { index + $0 }.filter(visibleRows.indices.contains)
-        enqueuePrefetch(around.map { visibleRows[$0].id }, front: true)
+            .map { visibleRows[$0] }.filter { shouldPrefetch($0, since: since) }
+        enqueuePrefetch(around.map(\.id), front: true)
     }
 
-    /// Prefetches unread threads and the top of the list in the background.
+    /// Prefetches unread threads and threads active since yesterday in the background.
     private func prefetchList() {
-        let top = visibleRows.prefix(30).map(\.id)
-        let unreadIDs = visibleRows.filter { unread.contains($0.id) }.map(\.id)
-        enqueuePrefetch(top + unreadIDs, front: false)
+        let since = prefetchSince()
+        enqueuePrefetch(visibleRows.filter { shouldPrefetch($0, since: since) }.map(\.id), front: false)
+    }
+
+    /// The start of yesterday in local time.
+    private func prefetchSince() -> Date {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: .now)
+        return calendar.date(byAdding: .day, value: -1, to: today) ?? today
+    }
+
+    /// Whether a thread is loaded ahead of time: it is unread, or it was active since `since`.
+    private func shouldPrefetch(_ row: Row, since: Date) -> Bool {
+        unread.contains(row.id) || (row.date.map { $0 >= since } ?? false)
     }
 
     private func enqueuePrefetch(_ ids: [Int], front: Bool) {

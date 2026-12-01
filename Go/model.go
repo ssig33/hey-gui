@@ -366,24 +366,38 @@ func (m *model) prefetchNeighbors(topicID int64) {
 	if i < 0 {
 		return
 	}
+	since := prefetchSince()
 	var ids []int64
 	for _, d := range []int{1, 2, 3, 4, 5, -1, -2} {
-		if j := i + d; j >= 0 && j < len(m.visible) {
+		if j := i + d; j >= 0 && j < len(m.visible) && m.shouldPrefetch(m.visible[j], since) {
 			ids = append(ids, m.visible[j].topicID)
 		}
 	}
 	m.enqueuePrefetch(ids, true)
 }
 
-// prefetchList loads unread threads and the top of the list in the background.
+// prefetchList loads unread threads and threads active since yesterday in the background.
 func (m *model) prefetchList() {
+	since := prefetchSince()
 	var ids []int64
-	for i, r := range m.visible {
-		if i < 30 || m.unread[r.topicID] {
+	for _, r := range m.visible {
+		if m.shouldPrefetch(r, since) {
 			ids = append(ids, r.topicID)
 		}
 	}
 	m.enqueuePrefetch(ids, false)
+}
+
+// prefetchSince is the start of yesterday in local time.
+func prefetchSince() time.Time {
+	y, mo, d := time.Now().Date()
+	return time.Date(y, mo, d-1, 0, 0, 0, 0, time.Local)
+}
+
+// shouldPrefetch reports whether a thread is loaded ahead of time: it is unread, or it was
+// active since `since`.
+func (m *model) shouldPrefetch(r row, since time.Time) bool {
+	return m.unread[r.topicID] || !r.date.Before(since)
 }
 
 func (m *model) enqueuePrefetch(ids []int64, front bool) {
