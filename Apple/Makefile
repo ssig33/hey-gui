@@ -30,7 +30,7 @@ testflight: testflight-iOS testflight-macOS
 define archive_and_export
 	rm -rf build/HeyGUI-$(1).xcarchive build/export/$(1)
 	xcodebuild -scheme HeyGUI -destination 'generic/platform=$(1)' -archivePath build/HeyGUI-$(1).xcarchive -allowProvisioningUpdates CURRENT_PROJECT_VERSION=$(BUILD_NUMBER) archive
-	PATH=/usr/bin:$PATH xcodebuild -exportArchive -archivePath build/HeyGUI-$(1).xcarchive -exportOptionsPlist $(EXPORT_OPTIONS) -exportPath build/export/$(1) -allowProvisioningUpdates
+	PATH=/usr/bin:$$PATH xcodebuild -exportArchive -archivePath build/HeyGUI-$(1).xcarchive -exportOptionsPlist $(EXPORT_OPTIONS) -exportPath build/export/$(1) -allowProvisioningUpdates
 endef
 
 testflight-iOS: generate
