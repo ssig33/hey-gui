@@ -114,7 +114,7 @@ func (u *ui) blockView(gtx layout.Context, b *block, state *richtext.Interactive
 		// List items hang the marker to the left of the text.
 		return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				w := gtx.Dp(18)
+				w := gtx.Sp(18)
 				gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 				l := material.Label(u.th, bodySize, b.marker)
 				l.Color = colorSecondary

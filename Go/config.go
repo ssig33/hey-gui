@@ -11,6 +11,7 @@ import (
 type config struct {
 	NewestFirst bool    `json:"newest_first"`
 	UnreadOnly  bool    `json:"unread_only"`
+	TextSize    string  `json:"text_size"`    // a key in textSizes
 	ListWidth   float32 `json:"list_width"`   // dp
 	WindowW     float32 `json:"window_width"` // dp
 	WindowH     float32 `json:"window_height"`
@@ -25,7 +26,7 @@ func configPath() string {
 }
 
 func loadConfig() *config {
-	c := &config{NewestFirst: true, ListWidth: 400, WindowW: 1200, WindowH: 800}
+	c := &config{NewestFirst: true, TextSize: "medium", ListWidth: 400, WindowW: 1200, WindowH: 800}
 	if data, err := os.ReadFile(configPath()); err == nil {
 		_ = json.Unmarshal(data, c)
 	}

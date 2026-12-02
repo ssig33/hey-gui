@@ -40,6 +40,7 @@ type ui struct {
 	cancelBtn widget.Clickable
 	sortBtn   widget.Clickable
 	unreadBox widget.Bool
+	textSize  textSizeMenu
 
 	list         widget.List
 	rowClicks    map[int64]*widget.Clickable
@@ -71,6 +72,7 @@ func (u *ui) frame(gtx layout.Context) {
 	paint.Fill(gtx.Ops, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff})
 	u.handleKeys(gtx)
 	u.handleWidgets(gtx)
+	gtx.Metric.PxPerSp *= u.cfg.textSize().scale
 
 	if u.m.selected != u.lastSelected {
 		u.lastSelected = u.m.selected
@@ -107,6 +109,7 @@ func (u *ui) handleWidgets(gtx layout.Context) {
 		u.m.toggleUnreadOnly()
 	}
 	u.unreadBox.Value = u.cfg.UnreadOnly
+	u.textSize.update(gtx, u.cfg)
 	if u.reloadBtn.Clicked(gtx) {
 		u.m.reload()
 	}
@@ -295,6 +298,8 @@ func (u *ui) topBar(gtx layout.Context) layout.Dimensions {
 			b.Color = u.th.Fg
 			return b.Layout(gtx)
 		}),
+		layout.Rigid(spacer.Layout),
+		layout.Rigid(u.textSizeButton),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: gtx.Constraints.Min} }),
 	)
 	if m.reloading {
@@ -489,7 +494,7 @@ func (u *ui) postingRow(gtx layout.Context, i int, r row) layout.Dimensions {
 							)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Left: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Left: gtx.Metric.SpToDp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								text := r.subject
 								return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 									layout.Rigid(u.line(text, weight, u.th.Fg)),
@@ -507,7 +512,7 @@ func (u *ui) postingRow(gtx layout.Context, i int, r row) layout.Dimensions {
 
 func (u *ui) dot(unread bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		w := gtx.Dp(12)
+		w := gtx.Sp(12)
 		gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 		if !unread {
 			return layout.Dimensions{Size: image.Pt(w, 0)}
@@ -632,7 +637,7 @@ func (u *ui) header(name, value string, bold bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				w := gtx.Dp(40)
+				w := gtx.Sp(40)
 				gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 				l := material.Label(u.th, 11, name)
 				l.Color = colorSecondary
