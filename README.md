@@ -7,7 +7,7 @@ seen. There are two implementations of the same features.
 | Directory | Implementation | OS |
 | --- | --- | --- |
 | `Go/` | Go + [Gio](https://gioui.org) | macOS, Linux |
-| `Apple/` | SwiftUI | macOS, iOS and iPadOS 27 or later |
+| `Apple/` | SwiftUI | macOS, iOS and iPadOS 27 or later, with an Apple Watch companion (watchOS 27 or later) |
 
 ## Sign-in
 

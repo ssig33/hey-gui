@@ -12,6 +12,8 @@ final class WatchModel {
 
     private var threads: [Int: WatchCache.Thread] = [:]
     private var versions: [Int: String] = [:]
+    /// The thread opened last. It stays loaded even if it is no longer unread, since it may be on screen.
+    private var lastOpenedID: Int?
     private var inFlight: [Int: Task<[WatchEntry], Error>] = [:]
     private var prefetchTask: Task<Void, Never>?
 
@@ -38,7 +40,7 @@ final class WatchModel {
             error = nil
             setRows(postings)
             let ids = Set(rows.map(\.id))
-            threads = threads.filter { ids.contains($0.key) }
+            threads = threads.filter { ids.contains($0.key) || $0.key == lastOpenedID }
             Task.detached(priority: .background) {
                 WatchCache.saveImbox(postings)
                 WatchCache.pruneThreads(keeping: ids)
@@ -68,6 +70,7 @@ final class WatchModel {
 
     /// Shows a thread: the cached copy at once, then the latest if the cached one is out of date.
     func open(_ topicID: Int) async {
+        lastOpenedID = topicID
         threadErrors[topicID] = nil
         if threads[topicID] == nil, let cached = WatchCache.loadThread(topicID) {
             threads[topicID] = cached
