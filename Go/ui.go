@@ -43,10 +43,12 @@ type ui struct {
 	textSize  textSizeMenu
 
 	list         widget.List
+	listWheel    wheel
 	rowClicks    map[int64]*widget.Clickable
 	lastSelected int64
 
 	thread         widget.List
+	threadWheel    wheel
 	threadFor      int64
 	entryIndex     int
 	threadViewport int
@@ -444,7 +446,7 @@ func (u *ui) split(gtx layout.Context) layout.Dimensions {
 
 func (u *ui) postingList(gtx layout.Context) layout.Dimensions {
 	rows := u.m.visible
-	return material.List(u.th, &u.list).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+	return scrollList(gtx, u.th, &u.listWheel, &u.list, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 		return u.postingRow(gtx, i, rows[i])
 	})
 }
@@ -547,7 +549,7 @@ func (u *ui) threadPane(gtx layout.Context) layout.Dimensions {
 		n = 1 + len(entries)
 	}
 	inset := layout.Inset{Left: 12, Right: 12}
-	return material.List(u.th, &u.thread).Layout(gtx, n, func(gtx layout.Context, i int) layout.Dimensions {
+	return scrollList(gtx, u.th, &u.threadWheel, &u.thread, n, func(gtx layout.Context, i int) layout.Dimensions {
 		return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			switch {
