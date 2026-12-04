@@ -15,6 +15,10 @@ import (
 	"gioui.org/widget/material"
 )
 
+// fontFace lists the candidate typefaces. Gio only falls back to listed typefaces,
+// so the emoji and symbol fonts are listed too.
+const fontFace = "Hiragino, Noto Color Emoji, Noto Sans Symbols 2"
+
 func main() {
 	cfg := loadConfig()
 	go func() {
@@ -40,7 +44,7 @@ func run(w *app.Window, cfg *config) error {
 	}
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(loadFonts()))
-	th.Face = "Hiragino"
+	th.Face = fontFace
 	th.TextSize = 12
 
 	m := newModel(cfg, post)

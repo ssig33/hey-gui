@@ -135,7 +135,7 @@ func (u *ui) richText(gtx layout.Context, b *block, state *richtext.InteractiveT
 	styles := make([]richtext.SpanStyle, 0, len(b.spans))
 	for _, s := range b.spans {
 		st := richtext.SpanStyle{
-			Font:    font.Font{Typeface: "Hiragino"},
+			Font:    font.Font{Typeface: fontFace},
 			Size:    size,
 			Color:   fg,
 			Content: s.text,
@@ -150,7 +150,7 @@ func (u *ui) richText(gtx layout.Context, b *block, state *richtext.InteractiveT
 			st.Font.Style = font.Italic
 		}
 		if s.code || mono {
-			st.Font.Typeface = "Go Mono"
+			st.Font.Typeface = "Go Mono, " + fontFace
 			st.Size = size - 1
 		}
 		if s.strike {
