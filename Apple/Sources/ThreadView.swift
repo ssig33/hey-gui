@@ -19,9 +19,11 @@ struct ThreadView: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .textSelection(.enabled)
                             Spacer()
+                            #if os(macOS)
                             if let url = row.appURL {
                                 OpenInBrowserButton(url: url, label: "Open in Browser")
                             }
+                            #endif
                         }
                         .padding(.bottom, 8)
                         if let entries = shownEntries(row.id) {

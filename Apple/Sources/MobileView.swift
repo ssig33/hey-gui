@@ -85,39 +85,25 @@ struct MobileView: View {
             }
         } detail: {
             ThreadView()
-                .safeAreaInset(edge: .bottom) {
+                .toolbar {
+                    // Toolbar items move to the side bar on iPhone Duo, so the thread actions stay off the body.
                     if let row = model.selectedRow {
-                        threadControls(row)
+                        ToolbarItemGroup(placement: .primaryAction) {
+                            Button("Mark as Seen & Next", systemImage: "envelope.open") { model.markSeenAndAdvance() }
+                                .disabled(!model.isUnread(row) || model.isReloading)
+                            Button("Next Thread", systemImage: "chevron.down") { model.move(1) }
+                                .disabled(!canMove(1))
+                            Button("Previous Thread", systemImage: "chevron.up") { model.move(-1) }
+                                .disabled(!canMove(-1))
+                        }
+                        if let url = row.appURL {
+                            ToolbarItem(placement: .secondaryAction) {
+                                Button("Open in Browser", systemImage: "safari") { openExternal(url) }
+                            }
+                        }
                     }
                 }
         }
-    }
-
-    /// One glass bar floating over the thread: the previous thread, the next thread, and mark
-    /// as seen and go on to the next.
-    private func threadControls(_ row: Row) -> some View {
-        HStack(spacing: 4) {
-            barButton("chevron.up", label: "Previous Thread") { model.move(-1) }
-                .disabled(!canMove(-1))
-            barButton("chevron.down", label: "Next Thread") { model.move(1) }
-                .disabled(!canMove(1))
-            barButton("envelope.open", label: "Mark as Seen & Next") { model.markSeenAndAdvance() }
-                .disabled(!model.isUnread(row) || model.isReloading)
-        }
-        .padding(.horizontal, 8)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .padding(.bottom, 8)
-    }
-
-    private func barButton(_ systemImage: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.title3)
-                .frame(width: 52, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
     }
 
     private func canMove(_ delta: Int) -> Bool {
