@@ -91,10 +91,10 @@ struct MobileView: View {
                         ToolbarItemGroup(placement: .primaryAction) {
                             Button("Mark as Seen & Next", systemImage: "envelope.open") { model.markSeenAndAdvance() }
                                 .disabled(!model.isUnread(row) || model.isReloading)
-                            Button("Next Thread", systemImage: "chevron.down") { model.move(1) }
-                                .disabled(!canMove(1))
                             Button("Previous Thread", systemImage: "chevron.up") { model.move(-1) }
                                 .disabled(!canMove(-1))
+                            Button("Next Thread", systemImage: "chevron.down") { model.move(1) }
+                                .disabled(!canMove(1))
                         }
                         if let url = row.appURL {
                             ToolbarItem(placement: .secondaryAction) {
