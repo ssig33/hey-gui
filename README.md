@@ -32,6 +32,11 @@ needs the development headers Gio uses: Vulkan, Wayland, X11, xkbcommon and so o
 Linux, these are `vulkan-headers`, `wayland`, `libx11`, `libxkbcommon-x11`, `libxcursor`,
 `libxfixes` and `mesa`.
 
+At run time on Linux, the app uses Noto Sans CJK for Japanese text, and Noto Color Emoji and
+Noto Sans Symbols 2 for emoji and symbols. On Arch Linux, these are `noto-fonts-cjk`,
+`noto-fonts-emoji` and `noto-fonts`. Without them, these characters are drawn in another
+installed font that has them, or as empty boxes.
+
 Tests:
 
 ```sh

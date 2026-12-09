@@ -124,7 +124,7 @@ func (u *ui) handleWidgets(gtx layout.Context) {
 }
 
 // handleKeys runs the single-key commands. While the search field has focus, keys go to it as text,
-// and Esc clears the search.
+// and Esc clears the search. Esc closes an open text size menu before doing anything else.
 func (u *ui) handleKeys(gtx layout.Context) {
 	if gtx.Focused(&u.search) {
 		for {
@@ -132,7 +132,7 @@ func (u *ui) handleKeys(gtx layout.Context) {
 			if !ok {
 				break
 			}
-			if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			if e, ok := ev.(key.Event); ok && e.State == key.Press && !u.closeMenu() {
 				u.m.clearSearch()
 				gtx.Execute(key.FocusCmd{})
 			}
@@ -209,11 +209,20 @@ func (u *ui) handleKeys(gtx layout.Context) {
 		case key.NameSpace:
 			u.page(shifted)
 		case key.NameEscape:
-			u.m.clearSearch()
+			if !u.closeMenu() {
+				u.m.clearSearch()
+			}
 		case key.NameReturn, key.NameEnter:
 			u.openSelected()
 		}
 	}
+}
+
+// closeMenu closes the text size menu and reports whether it was open.
+func (u *ui) closeMenu() bool {
+	open := u.textSize.open
+	u.textSize.open = false
+	return open
 }
 
 func (u *ui) openSelected() {

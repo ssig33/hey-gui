@@ -1,4 +1,4 @@
-# Building a minimal HEY client: sign-in, Imbox, read, open, mark seen
+# Building a minimal HEY client: sign-in, Imbox, read, open, mark seen, search
 
 This document describes the HTTP API a small third-party client needs in order to:
 
@@ -6,7 +6,8 @@ This document describes the HTTP API a small third-party client needs in order t
 2. list the Imbox and tell unseen threads from seen ones,
 3. read a thread's messages,
 4. open a thread's page in a browser,
-5. mark a thread as seen.
+5. mark a thread as seen,
+6. search the Imbox.
 
 In HEY, reading a thread and marking it seen are separate actions. The read endpoints
 below return content and leave the seen state alone. Marking a thread seen is its own
@@ -309,6 +310,52 @@ Content-Type: application/json
 - The request takes several IDs at once.
 - A `200` with no body means success.
 - `POST /postings/unseen.json` with the same body marks threads unseen again.
+
+## 6. Search the Imbox
+
+```http
+GET /advanced_search.json?q=kitchen+remodel&refine%5Bin%5D=imbox HTTP/1.1
+Host: app.hey.com
+Authorization: Bearer ACCESS_TOKEN
+Accept: application/json
+```
+
+- `q` is the words to search for.
+- `refine[in]=imbox` limits the search to the Imbox. Other `refine[...]` parameters
+  (`from`, `to`, `subject`, `date`, `label`, …) narrow it further.
+- The next page, if any, is in the `Link` response header (`rel="next"`). Pass its `page`
+  parameter back as `&page=PAGE`.
+
+The response lists the matching threads:
+
+```json
+{
+  "matches": [
+    {
+      "topic": { "id": 501, "name": "Kitchen remodel quote", "updated_at": "2026-11-24T09:12:03Z",
+                 "app_url": "https://app.hey.com/topics/501" },
+      "posting_id": 4471829,
+      "entries": [
+        {
+          "id": 5512,
+          "summary": "The cabinets arrive on Tuesday",
+          "creator": { "id": 88, "name": "Marcus Brody", "email_address": "marcus.brody@example.com" },
+          "alternative_sender_name": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `topic` | The thread, as a `Topic`. This client reads `id`, `name`, `updated_at` and `app_url`. |
+| `posting_id` | Your posting of the thread, if any. |
+| `entries` | The entries that matched, as summaries without bodies. This client takes the sender (`alternative_sender_name`, else `creator`) and `app_url` from the first one. |
+
+This client shows one row per topic ID and drops a topic that appears again. The fields come from the `AdvancedSearch` operation in the HEY SDK's spec
+(`spec/hey.smithy`).
 
 ## Reading and marking seen are separate
 

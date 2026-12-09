@@ -138,3 +138,92 @@ func TestEnqueuePrefetch(t *testing.T) {
 		})
 	}
 }
+
+// selectionModel returns a model listing the given topics in order, with selected selected.
+func selectionModel(ids []int64, selected int64) *model {
+	m := newModel(&config{}, func(func()) {})
+	for _, id := range ids {
+		m.visible = append(m.visible, testRow(id, "", "", day(1)))
+	}
+	m.selected = selected
+	return m
+}
+
+func TestMove(t *testing.T) {
+	tests := []struct {
+		name     string
+		ids      []int64
+		selected int64
+		delta    int
+		want     int64
+	}{
+		{"empty list", nil, 0, 1, 0},
+		{"down with no selection selects the first", []int64{1, 2, 3}, 0, 1, 1},
+		{"up with no selection selects the last", []int64{1, 2, 3}, 0, -1, 3},
+		{"a selection not in the list counts as none", []int64{1, 2, 3}, 9, 1, 1},
+		{"down", []int64{1, 2, 3}, 2, 1, 3},
+		{"up", []int64{1, 2, 3}, 2, -1, 1},
+		{"down at the last row stays", []int64{1, 2, 3}, 3, 1, 3},
+		{"up at the first row stays", []int64{1, 2, 3}, 1, -1, 1},
+		{"a long step down stops at the last row", []int64{1, 2, 3}, 1, 5, 3},
+		{"a long step up stops at the first row", []int64{1, 2, 3}, 3, -5, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := selectionModel(tt.ids, tt.selected)
+			m.move(tt.delta)
+			if m.selected != tt.want {
+				t.Errorf("selected = %d, want %d", m.selected, tt.want)
+			}
+		})
+	}
+}
+
+func TestSelectIndex(t *testing.T) {
+	tests := []struct {
+		name string
+		i    int
+		want int64
+	}{
+		{"first", 0, 1},
+		{"last", 2, 3},
+		{"before the first", -1, 2},
+		{"after the last", 3, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := selectionModel([]int64{1, 2, 3}, 2)
+			m.selectIndex(tt.i)
+			if m.selected != tt.want {
+				t.Errorf("selected = %d, want %d", m.selected, tt.want)
+			}
+		})
+	}
+}
+
+func TestMarkSeenAndAdvance(t *testing.T) {
+	tests := []struct {
+		name      string
+		ids       []int64
+		selected  int64
+		reloading bool
+		want      int64
+	}{
+		{"first moves to the next", []int64{1, 2, 3}, 1, false, 2},
+		{"middle moves to the next", []int64{1, 2, 3}, 2, false, 3},
+		{"last moves to the previous", []int64{1, 2, 3}, 3, false, 2},
+		{"the only row stays", []int64{1}, 1, false, 1},
+		{"no selection does nothing", []int64{1, 2, 3}, 0, false, 0},
+		{"does nothing while reloading", []int64{1, 2, 3}, 2, true, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := selectionModel(tt.ids, tt.selected)
+			m.reloading = tt.reloading
+			m.markSeenAndAdvance()
+			if m.selected != tt.want {
+				t.Errorf("selected = %d, want %d", m.selected, tt.want)
+			}
+		})
+	}
+}
