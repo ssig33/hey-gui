@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strings"
 
 	"gioui.org/app"
 	"gioui.org/font"
@@ -333,7 +334,7 @@ func (u *ui) countLabel() string {
 	switch {
 	case m.hasServer:
 		return T("Server search: %d", len(m.visible))
-	case m.query == "" && !u.cfg.UnreadOnly:
+	case strings.TrimSpace(m.query) == "" && !u.cfg.UnreadOnly:
 		return T("%d threads", len(m.rows))
 	}
 	return T("%d / %d threads", len(m.visible), len(m.rows))

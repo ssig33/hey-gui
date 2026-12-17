@@ -82,3 +82,27 @@ func TestEscapeClosesTextSizeMenuFirst(t *testing.T) {
 		})
 	}
 }
+
+func TestCountLabel(t *testing.T) {
+	rows := []row{testRow(1, "Lunch", "Alice", day(1)), testRow(2, "Invoice", "Bob", day(2))}
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{"no query", "", T("%d threads", 2)},
+		{"blank query", "   ", T("%d threads", 2)},
+		{"query", "lunch", T("%d / %d threads", 1, 2)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tu := newTestUI()
+			tu.u.m.rows = rows
+			tu.u.m.setQuery(tt.query)
+			tu.u.m.refilter()
+			if got := tu.u.countLabel(); got != tt.want {
+				t.Errorf("countLabel = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

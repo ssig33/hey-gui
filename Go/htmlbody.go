@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -103,7 +104,7 @@ func attr(n *html.Node, key string) string {
 
 var (
 	spaceRun   = regexp.MustCompile(`\s+`)
-	hiddenRule = regexp.MustCompile(`display:\s*none|visibility:\s*hidden|max-height:\s*0|font-size:\s*0`)
+	hiddenRule = regexp.MustCompile(`display:\s*none|visibility:\s*hidden|(?:max-height|font-size):\s*0(?:[^.\d]|$)`)
 	boldRule   = regexp.MustCompile(`font-weight:\s*(bold|[6-9]00)`)
 	sizeRule   = regexp.MustCompile(`font-size:\s*(\d+)px`)
 )
@@ -227,8 +228,10 @@ func htmlNode(b *docBuilder, n *html.Node, pre bool) {
 	case atom.Div, atom.P:
 		// Emails often style headings as large divs.
 		b.flush()
-		if m := sizeRule.FindStringSubmatch(style); m != nil && len(m[1]) >= 2 && m[1] >= "20" {
-			b.start(blockHeading, 2)
+		if m := sizeRule.FindStringSubmatch(style); m != nil {
+			if size, err := strconv.Atoi(m[1]); err == nil && size >= 20 {
+				b.start(blockHeading, 2)
+			}
 		}
 		children()
 		b.flush()
