@@ -30,6 +30,7 @@ final class InboxModel {
     var rows: [Row] = [] { didSet { refilter() } }
     var serverResults: [Row]? { didSet { refilter() } }
     var isSearchingServer = false
+    private var searchGeneration = 0
     var query = "" { didSet { if query != oldValue { refilter() } } }
     var newestFirst: Bool = UserDefaults.standard.object(forKey: "newestFirst") as? Bool ?? true {
         didSet {
@@ -359,8 +360,11 @@ final class InboxModel {
     func searchServer() async {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty, let api else { return }
+        searchGeneration += 1
+        let generation = searchGeneration
         isSearchingServer = true
-        defer { isSearchingServer = false }
+        // A replaced search must not end the newer one's progress indicator.
+        defer { if generation == searchGeneration { isSearchingServer = false } }
         do {
             let hits = try await api.search(q)
             guard q == query.trimmingCharacters(in: .whitespaces) else { return }

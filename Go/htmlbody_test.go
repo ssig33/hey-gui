@@ -78,8 +78,44 @@ func TestHTMLBlocks(t *testing.T) {
 }
 
 func TestHTMLBlocksLargeDivIsHeading(t *testing.T) {
-	bs := htmlBlocks(`<div style="font-size: 24px">Big</div><div style="font-size: 9px">small</div>`)
-	if len(bs) != 2 || bs[0].kind != blockHeading || bs[1].kind != blockPara {
-		t.Errorf("blocks = %+v", bs)
+	tests := []struct {
+		size string
+		want blockKind
+	}{
+		{"9px", blockPara},
+		{"19px", blockPara},
+		{"20px", blockHeading},
+		{"24px", blockHeading},
+		{"120px", blockHeading},
+		{"1.5em", blockPara},
+	}
+	for _, tt := range tests {
+		bs := htmlBlocks(`<div style="font-size: ` + tt.size + `">Text</div>`)
+		if len(bs) != 1 || bs[0].kind != tt.want {
+			t.Errorf("font-size %s: blocks = %+v, want one block of kind %v", tt.size, bs, tt.want)
+		}
+	}
+}
+
+func TestHTMLBlocksHiddenStyles(t *testing.T) {
+	tests := []struct {
+		style  string
+		hidden bool
+	}{
+		{"display: none", true},
+		{"visibility:hidden", true},
+		{"max-height: 0", true},
+		{"max-height:0px; overflow: hidden", true},
+		{"font-size: 0;", true},
+		{"font-size:0 !important", true},
+		{"max-height: 0.5em", false},
+		{"font-size: 0.875em", false},
+		{"font-size: 0.9rem; color: gray", false},
+	}
+	for _, tt := range tests {
+		got := blocksText(htmlBlocks(`<p>Before</p><div style="` + tt.style + `">Text</div>`))
+		if hidden := got == "Before"; hidden != tt.hidden {
+			t.Errorf("style %q: text = %q, hidden = %v, want %v", tt.style, got, hidden, tt.hidden)
+		}
 	}
 }

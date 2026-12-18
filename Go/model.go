@@ -41,6 +41,7 @@ type model struct {
 	serverResults []row
 	hasServer     bool
 	searching     bool
+	searchSeq     int
 	query         string
 	unread        map[int64]bool
 	postingIDs    map[int64]int64
@@ -486,35 +487,45 @@ func (m *model) searchServer() {
 	if q == "" || m.client == nil {
 		return
 	}
+	m.searchSeq++
+	seq := m.searchSeq
 	m.searching = true
 	client := m.client
 	go func() {
 		hits, err := client.search(q)
-		m.post(func() {
-			m.searching = false
-			if strings.TrimSpace(m.query) != q {
-				return
-			}
-			if err != nil {
-				m.failed(err)
-				return
-			}
-			seen := map[int64]bool{}
-			m.serverResults = nil
-			for _, h := range hits {
-				if !seen[h.Topic.ID] {
-					seen[h.Topic.ID] = true
-					m.serverResults = append(m.serverResults, rowFromHit(h))
-				}
-			}
-			m.hasServer = true
-			m.refilter()
-			if len(m.visible) > 0 {
-				m.selected = m.visible[0].topicID
-				m.selectionChanged()
-			}
-		})
+		m.post(func() { m.searchDone(seq, q, hits, err) })
 	}()
+}
+
+// searchDone applies the result of search seq for q. Results of a search that
+// a newer one has replaced are dropped, so they cannot end the newer one's
+// progress indicator.
+func (m *model) searchDone(seq int, q string, hits []searchHit, err error) {
+	if seq != m.searchSeq {
+		return
+	}
+	m.searching = false
+	if strings.TrimSpace(m.query) != q {
+		return
+	}
+	if err != nil {
+		m.failed(err)
+		return
+	}
+	seen := map[int64]bool{}
+	m.serverResults = nil
+	for _, h := range hits {
+		if !seen[h.Topic.ID] {
+			seen[h.Topic.ID] = true
+			m.serverResults = append(m.serverResults, rowFromHit(h))
+		}
+	}
+	m.hasServer = true
+	m.refilter()
+	if len(m.visible) > 0 {
+		m.selected = m.visible[0].topicID
+		m.selectionChanged()
+	}
 }
 
 func (m *model) clearSearch() {

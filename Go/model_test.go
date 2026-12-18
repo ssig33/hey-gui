@@ -227,3 +227,39 @@ func TestMarkSeenAndAdvance(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchDoneIgnoresReplacedSearches(t *testing.T) {
+	hit := func(id int64) searchHit {
+		var h searchHit
+		h.Topic.ID = id
+		return h
+	}
+	m := newModel(&config{}, func(func()) {})
+	m.query = "new"
+	m.searchSeq = 2 // search 1 was for "old"; search 2 for "new" is running
+	m.searching = true
+
+	m.searchDone(1, "old", []searchHit{hit(1)}, nil)
+	if !m.searching || m.hasServer {
+		t.Errorf("after the replaced search: searching = %v, hasServer = %v; want true, false", m.searching, m.hasServer)
+	}
+
+	m.searchDone(2, "new", []searchHit{hit(2), hit(2), hit(3)}, nil)
+	if m.searching || !m.hasServer {
+		t.Errorf("after the current search: searching = %v, hasServer = %v; want false, true", m.searching, m.hasServer)
+	}
+	if got, want := topicIDs(m.serverResults), []int64{2, 3}; !slices.Equal(got, want) {
+		t.Errorf("serverResults = %v, want %v", got, want)
+	}
+}
+
+func TestSearchDoneAfterQueryEdit(t *testing.T) {
+	m := newModel(&config{}, func(func()) {})
+	m.query = "edited"
+	m.searchSeq = 1
+	m.searching = true
+	m.searchDone(1, "before", nil, nil)
+	if m.searching || m.hasServer {
+		t.Errorf("searching = %v, hasServer = %v; want both false", m.searching, m.hasServer)
+	}
+}

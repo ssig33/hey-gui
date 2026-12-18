@@ -61,7 +61,7 @@ struct ContentView: View {
         if model.serverResults != nil {
             return "Server search: \(model.visibleRows.count)"
         }
-        if model.query.isEmpty && !model.unreadOnly {
+        if model.query.trimmingCharacters(in: .whitespaces).isEmpty && !model.unreadOnly {
             return "\(model.rows.count) threads"
         }
         return "\(model.visibleRows.count) / \(model.rows.count) threads"

@@ -194,7 +194,7 @@ enum HTMLBody {
     }
 
     private static let spaceRun = try! NSRegularExpression(pattern: #"\s+"#)
-    private static let hidden = try! NSRegularExpression(pattern: #"display:\s*none|visibility:\s*hidden|max-height:\s*0|font-size:\s*0"#)
+    private static let hidden = try! NSRegularExpression(pattern: #"display:\s*none|visibility:\s*hidden|(?:max-height|font-size):\s*0(?:[^.\d]|$)"#)
     private static let boldStyle = try! NSRegularExpression(pattern: #"font-weight:\s*(bold|[6-9]00)"#)
     private static let fontSize = try! NSRegularExpression(pattern: #"font-size:\s*(\d+)px"#)
 
